@@ -235,7 +235,10 @@ func runNativeWindow(url string) error {
 	pRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc)))
 
 	title, _ := windows.UTF16PtrFromString("Uniwake")
-	const wsOverlappedWindow = 0x00CF0000
+	// WS_OVERLAPPEDWINDOW without WS_SYSMENU: with it, DWM paints its own caption buttons into the
+	// extended (Mica) frame, behind and offset from the page's, so each button showed twice. The
+	// min/max box flags stay for the taskbar, Snap and Win+arrow keys.
+	const wsOverlappedWindow = 0x00C70000
 	const cwDefault = 0x80000000
 	h, _, err := pCreateWindowEx.Call(0, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(title)), wsOverlappedWindow,
 		cwDefault, cwDefault, 100, 100, 0, 0, inst, 0)
@@ -341,7 +344,7 @@ func placeWindow(h uintptr) {
 		dpi = 96
 	}
 	r := rect32{0, 0, int32(winW * int(dpi) / 96), int32(winH * int(dpi) / 96)}
-	pAdjustWindowRectDpi.Call(uintptr(unsafe.Pointer(&r)), 0x00CF0000, 0, 0, dpi)
+	pAdjustWindowRectDpi.Call(uintptr(unsafe.Pointer(&r)), 0x00C70000, 0, 0, dpi)
 	w, hh := r.right-r.left, r.bottom-r.top
 	workH := mi.work.bottom - mi.work.top
 	if hh > workH-20 {

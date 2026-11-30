@@ -347,7 +347,9 @@ html[data-backdrop="acrylic"][data-scheme="dark"] { background: rgba(0,0,0,.38);
 /* ---------- the app's own title bar (Windows window): the page runs up under it ---------- */
 .titlebar { height: 32px; display: flex; align-items: stretch; flex: none; position: relative; }
 .tresize { position: absolute; left: 0; right: 138px; top: 0; height: 5px; cursor: ns-resize; z-index: 2; }
-.cap { width: 46px; border: 0; background: transparent; color: var(--text); font: 10px "Segoe Fluent Icons", "Segoe MDL2 Assets"; transition: background-color 83ms linear; }
+.cap { width: 46px; border: 0; padding: 0; background: transparent; color: var(--text); display: flex; align-items: center; justify-content: center; transition: background-color 83ms linear; }
+.cap svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; overflow: visible; shape-rendering: crispEdges; }
+.cap.close svg { shape-rendering: geometricPrecision; }
 .cap:hover { background: var(--ctl-hover); }
 .cap:active { background: var(--ctl-press); color: var(--text2); }
 .cap.close:hover { background: #c42b1c; color: #fff; }

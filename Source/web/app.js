@@ -60,7 +60,9 @@ window.__sys = () => { applyLook(); render(); };
 window.__wnd = (x, y, maxed) => {
   document.documentElement.classList.toggle("maxed", maxed);
   const b = $("capMax");
-  b.innerHTML = maxed ? "&#xE923;" : "&#xE922;";
+  b.innerHTML = maxed // drawn, not font glyphs: the icon fonts aren't on every Windows
+    ? `<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 2.5v-1a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1"/><rect x=".5" y="2.5" width="7" height="7" rx="1"/></svg>`
+    : `<svg viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9" rx="1"/></svg>`;
   b.title = maxed ? "Restore" : "Maximise";
 };
 function windowOp(op) { api("window", { op }).catch(() => {}); }
