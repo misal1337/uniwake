@@ -1,0 +1,554 @@
+"use strict";
+// Uniwake's page. It talks only to the app on this computer (relative "api/..." URLs, behind the
+// app's token); the app talks to UniFi Site Manager.
+
+const $ = (id) => document.getElementById(id);
+let state = null;
+let busyWake = new Set();
+let wakeErr = {};          // device id → message from the last wake
+let discovered = null;     // the Add devices list, once loaded
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-Uniwake": "1" }, body: JSON.stringify(body) };
+  const r = await fetch("api/" + path, opt);
+  const j = await r.json().catch(() => ({ error: "The app didn't answer (HTTP " + r.status + ")" }));
+  if (!r.ok || j.error) {
+    const e = new Error(j.error || "HTTP " + r.status);
+    e.unauthorized = !!j.unauthorized;
+    throw e;
+  }
+  return j;
+}
+
+function platform() {
+  const forced = /[#&]os=(windows|darwin|linux)/.exec(location.hash); // for previews of the other looks
+  if (forced) return forced[1];
+  const ua = navigator.userAgent;
+  if (/Mac OS X|Macintosh/.test(ua)) return "darwin";
+  if (/Windows/.test(ua)) return "windows";
+  return "linux";
+}
+document.documentElement.dataset.os = platform();
+
+// Theme and backdrop: the saved choice, else the system's light/dark.
+function applyLook() {
+  const root = document.documentElement;
+  const theme = state ? state.theme : "";
+  root.dataset.scheme = theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  root.dataset.backdrop = state && state.native ? state.backdrop : "none";
+  root.style.colorScheme = root.dataset.scheme;
+  const framed = !!(state && state.native);
+  $("titlebar").hidden = !framed;
+  document.body.classList.toggle("framed", framed);
+}
+
+// The app's own window tells the page whether it is maximised (for the caption button's icon).
+window.__wnd = (x, y, maxed) => {
+  document.documentElement.classList.toggle("maxed", maxed);
+  const b = $("capMax");
+  b.innerHTML = maxed ? "&#xE923;" : "&#xE922;";
+  b.title = maxed ? "Restore" : "Maximise";
+};
+function windowOp(op) { api("window", { op }).catch(() => {}); }
+document.addEventListener("mousedown", (ev) => {
+  if (ev.button !== 0 || !state || !state.native) return;
+  const op = ev.target.closest("[data-op]");
+  if (op && op.classList.contains("tresize")) { ev.preventDefault(); windowOp("size-top"); return; }
+  if (ev.target.closest("button, input, a, .chip, label")) return;
+  if (ev.target.closest("[data-drag]") && ev.detail === 1) { ev.preventDefault(); windowOp("drag"); }
+});
+document.addEventListener("dblclick", (ev) => {
+  if (state && state.native && ev.target.closest("[data-drag]") && !ev.target.closest("button, input, .chip")) windowOp("max");
+});
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest(".cap[data-op]");
+  if (b) windowOp(b.dataset.op);
+});
+applyLook();
+
+// verLess compares dotted versions: verLess("11.0.9", "11.1.58") is true.
+function verLess(a, b) {
+  const p = (v) => String(v).replace(/^v/, "").split(".").map((x) => parseInt(x, 10) || 0);
+  const x = p(a), y = p(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); }
+  return false;
+}
+
+// ---------- time words ----------
+function ago(unix) {
+  if (!unix) return "never";
+  const s = Date.now() / 1000 - unix;
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago";
+  const d = Math.floor(s / 86400);
+  return d === 1 ? "yesterday" : d + " days ago";
+}
+function dur(sec) {
+  if (sec < 90) return "a minute";
+  if (sec < 3600) return Math.round(sec / 60) + " min";
+  if (sec < 172800) return Math.round(sec / 3600) + " h";
+  return Math.round(sec / 86400) + " days";
+}
+function fmtDate(iso) {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+function plusMonth() {
+  const d = new Date();
+  d.setMonth(d.getMonth() + 1);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+// ---------- the main window ----------
+function render() {
+  if (!state) return;
+  applyLook();
+  applyAccent();
+  $("ver").textContent = "v" + state.version;
+
+  // The key's line under the title.
+  const k = state.key, chip = $("keyChip");
+  chip.className = "chip";
+  chip.title = k.set ? "Key …" + k.hint + (k.expires ? ", expires on " + fmtDate(k.expires) : "") + ". Click to add a new key or change the date." : "";
+  if (!k.set) { chip.textContent = "No API key: click to add one"; chip.classList.add("bad"); }
+  else if (state.unauthorized) { chip.textContent = "API key refused: click to replace it"; chip.classList.add("bad"); }
+  else if (k.daysLeft == null) chip.textContent = "Key …" + k.hint + " · no expiry date set";
+  else if (k.daysLeft < 0) { chip.textContent = "Key expired on " + fmtDate(k.expires); chip.classList.add("bad"); }
+  else if (k.daysLeft === 0) { chip.textContent = "Key expires today"; chip.classList.add("bad"); }
+  else {
+    chip.textContent = "Key expires in " + k.daysLeft + (k.daysLeft === 1 ? " day" : " days");
+    if (k.daysLeft <= 5) chip.classList.add("warn");
+  }
+
+  // A banner for what needs doing.
+  const b = $("banner");
+  let msg = "", cls = "", action = "";
+  if (!k.set) { msg = "Enter a UniFi Site Manager API key to get started."; action = "Enter key"; }
+  else if (state.unauthorized) { msg = "UniFi refused the API key. It has probably expired: create a new one at unifi.ui.com and enter it here."; cls = "bad"; action = "Enter new key"; }
+  else if (k.daysLeft != null && k.daysLeft < 0) { msg = "The key's expiry date has passed. If waking stops working, enter a new key."; cls = "bad"; action = "Enter new key"; }
+  else if (k.daysLeft != null && k.daysLeft <= 5) { msg = "The API key expires " + (k.daysLeft === 0 ? "today" : "in " + k.daysLeft + (k.daysLeft === 1 ? " day" : " days")) + ". Create a new one at unifi.ui.com before then."; action = "Enter new key"; }
+  else if (state.error) { msg = state.error; cls = "bad"; }
+  b.hidden = !msg;
+  b.className = "banner " + cls;
+  setHTML(b, msg ? `<span>${esc(msg)}</span><span class="spacer"></span>` + (action ? `<button class="btn" type="button" data-act="key">${esc(action)}</button>` : "") : "");
+
+  $("addBtn").disabled = !k.set || state.unauthorized;
+
+  // The devices, grouped by console.
+  const list = $("list");
+  if (!state.devices.length) {
+    setHTML(list, `<div class="empty">
+      <svg viewBox="0 0 64 64"><path d="M32 12v20"/><path d="M21 19.5a17 17 0 1 0 22 0"/></svg>
+      <h2>No devices yet</h2>
+      <p>Choose the wired PCs you want to wake. They can be on any of your UniFi sites.</p>
+      ${k.set && !state.unauthorized ? `<button class="btn accent" type="button" data-act="add">Add devices</button>` : `<button class="btn accent" type="button" data-act="key">Enter API key</button>`}
+    </div>`);
+    return;
+  }
+  const groups = new Map();
+  for (const d of state.devices) {
+    const g = d.consoleName || "Console";
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(d);
+  }
+  let html = "";
+  for (const [name, devs] of groups) {
+    const c = devs[0].consoleConnected;
+    html += `<section class="group"><div class="ghead">${esc(name)}${c === false ? ` <span class="muted">offline in Site Manager</span>` : ""}</div><div class="cards">`;
+    for (const d of devs) html += deviceRow(d);
+    html += `</div></section>`;
+  }
+  setHTML(list, html);
+}
+
+// Only touch the DOM when something changed, so hover and focus survive the 3-second refresh.
+const lastHTML = new WeakMap();
+function setHTML(el, html) {
+  if (lastHTML.get(el) === html) return;
+  lastHTML.set(el, html);
+  el.innerHTML = html;
+}
+
+function deviceRow(d) {
+  let dot = "dot", sub;
+  const err = wakeErr[d.id];
+  if (err) { dot += " err"; sub = `<span class="bad">${esc(err)}</span>`; }
+  else if (d.waking || busyWake.has(d.id)) { dot += " wake"; sub = busyWake.has(d.id) ? "Sending wake request…" : "Wake request sent · waiting for it to come online…"; }
+  else if (!d.known) sub = d.error ? `<span class="bad">${esc(d.error)}</span>` : "Checking…";
+  else if (!d.found) { dot += " err"; sub = "No longer listed as a wired client on this console"; }
+  else if (d.online) { dot += " on"; sub = `<span class="good">Online</span>` + (d.uptime ? " for " + dur(d.uptime) : "") + (d.ip ? " · " + esc(d.ip) : ""); }
+  else sub = "Offline · last seen " + ago(d.lastSeen) + (d.ip ? " · " + esc(d.ip) : "");
+  if (d.known && d.error && !err) sub += ` · <span class="bad">${esc(d.error)}</span>`;
+  const tooOld = d.canWake === false;
+  if (tooOld) sub = `<span class="bad">Wake-on-LAN needs UniFi Network 11.1.58 or newer on this console (it has ${esc(d.networkVersion)})</span>`;
+  const canWake = state.key.set && !state.unauthorized && !busyWake.has(d.id) && !tooOld;
+  const label = d.online ? "Wake again" : "Wake";
+  return `<div class="dev" data-id="${esc(d.id)}">
+    ${iconHTML(d.img, dot)}
+    <div class="dinfo"><div class="dname">${esc(d.name || d.mac)}</div><div class="dsub">${sub}</div></div>
+    <button class="btn ${d.online ? "" : "accent"} wakebtn" type="button" data-act="wake" ${canWake ? "" : "disabled"} title="${d.online ? "It's already online; send another wake request anyway" : "Send a Wake-on-LAN request through the site's gateway"}">${label}</button>
+    <button class="btn subtle icon" type="button" data-act="more" title="More" aria-label="More">
+      <svg viewBox="0 0 16 16"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg>
+    </button>
+  </div>`;
+}
+
+// The device's picture as UniFi shows it (fetched through the app), with the status dot on its
+// corner; a plain computer outline when UniFi has no picture.
+function iconHTML(icon, dot) {
+  const pic = icon
+    ? `<img src="api/icon?p=${encodeURIComponent(icon)}" alt="" loading="lazy" draggable="false">`
+    : `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/></svg>`;
+  return `<span class="dicon">${pic}${dot ? `<span class="${dot}"></span>` : ""}</span>`;
+}
+
+function applyAccent() {
+  const root = document.documentElement;
+  if (platform() !== "windows" || !state.accentLight) { root.style.removeProperty("--accent"); return; }
+  const dark = root.dataset.scheme === "dark";
+  root.style.setProperty("--accent", dark ? state.accentDark : state.accentLight);
+}
+
+async function load() {
+  try {
+    state = await api("state");
+    render();
+    $("status").textContent = "";
+  } catch (e) {
+    $("status").textContent = "Lost contact with the app: " + e.message;
+  }
+}
+
+async function wake(id) {
+  busyWake.add(id);
+  delete wakeErr[id];
+  render();
+  try {
+    await api("wake", { id });
+    const d = state.devices.find((x) => x.id === id);
+    toast("Wake request sent to " + (d ? d.name : "the device") + ".");
+  } catch (e) {
+    wakeErr[id] = e.message;
+    setTimeout(() => { delete wakeErr[id]; render(); }, 15000);
+  }
+  busyWake.delete(id);
+  await load();
+}
+
+async function saveDevices(list) {
+  await api("devices", { devices: list.map(({ console, consoleName, site, mac, name, img }) => ({ console, consoleName, site, mac, name, img: img || "" })) });
+  await load();
+}
+
+// ---------- the … menu ----------
+function openMenu(btn, id) {
+  const m = $("menu");
+  const i = state.devices.findIndex((d) => d.id === id);
+  const d = state.devices[i];
+  m.innerHTML = `
+    ${i > 0 ? `<button data-m="up">Move up</button>` : ""}
+    ${i < state.devices.length - 1 ? `<button data-m="down">Move down</button>` : ""}
+    <button data-m="copy">Copy MAC address</button>
+    <hr><button data-m="remove" class="danger">Remove from this list</button>`;
+  m.hidden = false;
+  const r = btn.getBoundingClientRect();
+  const w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + "px";
+  m.style.top = (r.bottom + 4 + h > innerHeight ? r.top - h - 4 : r.bottom + 4) + "px";
+  m.onclick = async (ev) => {
+    const a = ev.target.closest("button")?.dataset.m;
+    if (!a) return;
+    closeMenu();
+    const list = state.devices.slice();
+    if (a === "up") { [list[i - 1], list[i]] = [list[i], list[i - 1]]; await saveDevices(list); }
+    else if (a === "down") { [list[i + 1], list[i]] = [list[i], list[i + 1]]; await saveDevices(list); }
+    else if (a === "remove") { list.splice(i, 1); await saveDevices(list); toast(d.name + " removed. Add it back with Add devices."); }
+    else if (a === "copy") { navigator.clipboard?.writeText(d.mac); toast("Copied " + d.mac); }
+  };
+}
+function closeMenu() { $("menu").hidden = true; }
+
+// ---------- Add devices ----------
+let picked = new Map(); // id → device
+
+function devId(c, s, mac) { return c + "/" + s + "/" + mac; }
+
+async function openAdd() {
+  $("addDlg").hidden = false;
+  $("addSearch").value = "";
+  picked = new Map(state.devices.map((d) => [d.id, d]));
+  updateAddCount();
+  $("addBody").innerHTML = `<div class="loading"><div class="spinner"></div>Asking your consoles through UniFi Site Manager…</div>`;
+  try {
+    discovered = await api("discover");
+    renderAdd();
+  } catch (e) {
+    $("addBody").innerHTML = `<div class="anote bad">${esc(e.message)}</div>`;
+    if (e.unauthorized) load();
+  }
+  $("addSearch").focus();
+}
+
+function renderAdd() {
+  if (!discovered) return;
+  const q = $("addSearch").value.trim().toLowerCase();
+  let html = "";
+  for (const c of discovered) {
+    const meta = [c.model, c.networkVersion ? "Network " + c.networkVersion : ""].filter(Boolean).join(" · ");
+    html += `<div class="agroup"><div class="ahead">${esc(c.name)} <span class="muted">${esc(meta)}</span></div>`;
+    if (c.networkVersion && verLess(c.networkVersion, "11.1.58")) html += `<div class="anote2 small" style="margin:0 2px 6px">This console has UniFi Network ${esc(c.networkVersion)}. Wake-on-LAN needs 11.1.58 or newer, so update UniFi Network on it first.</div>`;
+    if (c.error) { html += `<div class="arows"><div class="anote bad">${esc(c.error)}</div></div></div>`; continue; }
+    for (const s of c.sites) {
+      if (c.sites.length > 1) html += `<div class="muted small" style="margin:6px 2px">${esc(s.name)}</div>`;
+      if (s.error) { html += `<div class="arows"><div class="anote bad">${esc(s.error)}</div></div>`; continue; }
+      const hosts = s.hosts.filter((h) => !q || [h.name, h.hostname, h.ip, h.mac, h.vendor].some((v) => (v || "").toLowerCase().includes(q)));
+      if (!hosts.length) { html += `<div class="arows"><div class="anote">${q ? "No matches." : "No wired clients."}</div></div>`; continue; }
+      const row = (h) => {
+        const id = devId(c.id, s.ref, h.mac);
+        const label = h.name || h.hostname || h.mac;
+        const sub = [h.online ? "Online" : "Offline · " + ago(h.lastSeen), h.ip, h.mac, h.name && h.hostname && h.hostname !== h.name ? h.hostname : "", h.network].filter(Boolean).join(" · ");
+        const port = h.sharedPort > 0 && h.uplink && h.uplinkPort
+          ? `Last seen on port ${h.uplinkPort} of ${h.uplink}, shared with ${h.sharedPort} other device${h.sharedPort === 1 ? "" : "s"}` : "";
+        const why = h.doubt === "private-mac" ? "Uses a private Wi-Fi address, so it's most likely a phone, tablet or laptop on Wi-Fi"
+          : h.doubt === "mobile" ? "Looks like a phone or tablet" : "";
+        const note = [why, why ? port : (h.sharedPort > 0 ? port : "")].filter(Boolean).join(". ");
+        return `<label class="arow"><input type="checkbox" data-id="${esc(id)}" data-c="${esc(c.id)}" data-cn="${esc(c.name)}" data-s="${esc(s.ref)}" data-mac="${esc(h.mac)}" data-name="${esc(label)}" data-img="${esc(h.img || "")}" ${picked.has(id) ? "checked" : ""}>
+          ${iconHTML(h.img, "dot" + (h.online ? " on" : ""))}
+          <div class="dinfo"><div class="dname">${esc(label)}</div><div class="dsub">${esc(sub)}</div>${note ? `<div class="dsub anote2">${esc(note)}</div>` : ""}</div></label>`;
+      };
+      const good = hosts.filter((h) => !h.doubt), doubtful = hosts.filter((h) => h.doubt);
+      if (good.length) html += `<div class="arows">${good.map(row).join("")}</div>`;
+      if (doubtful.length) {
+        // UniFi lists these as wired, but they are most likely Wi-Fi devices, which can't be woken.
+        html += `<details class="adoubt"${q ? " open" : ""}><summary>Probably can't be woken (${doubtful.length})</summary>
+          <p class="muted small">UniFi lists these as wired, but they look like Wi-Fi devices. UniFi can record a Wi-Fi device as wired if it saw it on a cable port first (for example while an access point was restarting or updating), or if it sits behind a non-UniFi access point. Wake-on-LAN can't reach a phone or tablet, and rarely a laptop on Wi-Fi.</p>
+          <div class="arows">${doubtful.map(row).join("")}</div></details>`;
+      }
+    }
+    html += `</div>`;
+  }
+  $("addBody").innerHTML = html || `<div class="anote">The key's account has no consoles running UniFi Network.</div>`;
+}
+
+function updateAddCount() {
+  const n = picked.size;
+  $("addCount").textContent = n === 0 ? "None selected" : n + (n === 1 ? " device selected" : " devices selected");
+}
+
+async function saveAdd() {
+  // Keep the order already on the main window; add new ones at the end in the list's order.
+  const list = state.devices.filter((d) => picked.has(d.id));
+  for (const [id, d] of picked) if (!list.some((x) => x.id === id)) list.push(d);
+  $("addSave").disabled = true;
+  try {
+    await saveDevices(list);
+    $("addDlg").hidden = true;
+  } catch (e) { toast(e.message, true); }
+  $("addSave").disabled = false;
+}
+
+// ---------- the key ----------
+function openKey() {
+  const k = state.key;
+  $("keyErr").hidden = true;
+  $("keyInput").value = "";
+  $("keyExp").value = k.expires || plusMonth();
+  $("keyNowBox").hidden = !k.set;
+  if (k.set) {
+    const when = k.daysLeft == null ? "no expiry date set" : k.daysLeft < 0 ? "expired on " + fmtDate(k.expires) : "expires on " + fmtDate(k.expires) + " (" + (k.daysLeft === 0 ? "today" : "in " + k.daysLeft + (k.daysLeft === 1 ? " day" : " days")) + ")";
+    $("keyNow").innerHTML = `Current key <b class="mono">…${esc(k.hint)}</b>, ${esc(when)}.<br><span class="muted small">Stored in: ${esc(k.store)}</span>`;
+  }
+  $("keyWhere").textContent = { windows: "encrypted for your Windows account", darwin: "in your macOS Keychain", linux: "in your keyring" }[platform()];
+  $("keyDateOnly").hidden = !k.set;
+  $("keySave").textContent = k.set ? "Save new key" : "Save key";
+  $("keyDlg").hidden = false;
+  $("keyInput").focus();
+}
+
+async function saveKey(ev) {
+  ev.preventDefault();
+  const key = $("keyInput").value.trim();
+  if (!key) { showKeyErr("Paste the key first."); return; }
+  $("keySave").disabled = true;
+  $("keySave").textContent = "Checking…";
+  try {
+    const r = await api("key", { key, expires: $("keyExp").value });
+    $("keyDlg").hidden = true;
+    toast("Key saved. It can see " + r.consoles + (r.consoles === 1 ? " console." : " consoles."));
+    await load();
+    if (!state.devices.length) openAdd();
+  } catch (e) { showKeyErr(e.message); }
+  $("keySave").disabled = false;
+  $("keySave").textContent = state.key.set ? "Save new key" : "Save key";
+}
+function showKeyErr(m) { $("keyErr").textContent = m; $("keyErr").hidden = false; }
+
+// ---------- appearance ----------
+function markLook() {
+  for (const b of $("themeSeg").children) b.setAttribute("aria-pressed", String((b.dataset.v || "") === (state.theme || "")));
+  for (const b of $("backdropSeg").children) b.setAttribute("aria-pressed", String(b.dataset.v === state.backdrop));
+}
+function openLook() {
+  // Only the Windows app's own window has a backdrop; elsewhere the system's own look is kept.
+  $("backdropRow").hidden = !state.native;
+  $("backdropNote").hidden = !state.native;
+  markLook();
+  $("lookDlg").hidden = false;
+}
+
+// ---------- updates (only when asked: nothing is checked in the background) ----------
+let upd = null;
+async function checkUpdates() {
+  $("updDlg").hidden = false;
+  $("updErr").hidden = true;
+  $("updNotes").hidden = true;
+  $("updInstall").hidden = true;
+  $("updPage").hidden = true;
+  $("updText").textContent = "Checking GitHub for a newer version…";
+  try {
+    upd = await api("update", { action: "check" });
+  } catch (e) {
+    $("updText").textContent = "Uniwake v" + state.version + " is installed.";
+    $("updErr").textContent = e.message;
+    $("updErr").hidden = false;
+    return;
+  }
+  if (upd.none) {
+    $("updText").textContent = "Uniwake v" + upd.current + " is installed. No releases have been published on GitHub yet.";
+  } else if (!upd.newer) {
+    $("updText").textContent = "You're up to date: Uniwake v" + upd.current + " is the newest version.";
+    $("updPage").hidden = false;
+  } else {
+    $("updText").textContent = "Version " + upd.latest + " is available (you have " + upd.current + ")." +
+      (upd.canInstall ? " Install it now: the app restarts in the new version." : " Download it from the release page.");
+    if (upd.notes) { $("updNotes").textContent = upd.notes; $("updNotes").hidden = false; }
+    $("updInstall").hidden = !upd.canInstall;
+    $("updPage").hidden = false;
+    $("updLabel").textContent = "Update to v" + upd.latest;
+    $("updBtn").classList.add("has");
+  }
+}
+$("updBtn").onclick = checkUpdates;
+$("updClose").onclick = () => ($("updDlg").hidden = true);
+$("updPage").onclick = () => api("update", { action: "page" }).catch((e) => toast(e.message, true));
+$("updInstall").onclick = async () => {
+  const b = $("updInstall");
+  b.disabled = true;
+  b.textContent = "Downloading…";
+  try {
+    await api("update", { action: "install" });
+    $("updText").textContent = "Installed. Restarting in version " + upd.latest + "…";
+  } catch (e) {
+    $("updErr").textContent = e.message;
+    $("updErr").hidden = false;
+    b.disabled = false;
+    b.textContent = "Install update";
+  }
+};
+
+// ---------- odds and ends ----------
+let toastTimer;
+function toast(msg, bad) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = "toast" + (bad ? " bad" : "");
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 4000);
+}
+
+document.addEventListener("click", (ev) => {
+  const btn = ev.target.closest("[data-act]");
+  if (!ev.target.closest("#menu") && !(btn && btn.dataset.act === "more")) closeMenu();
+  if (!btn) return;
+  const id = btn.closest(".dev")?.dataset.id;
+  switch (btn.dataset.act) {
+    case "wake": wake(id); break;
+    case "more": $("menu").hidden ? openMenu(btn, id) : closeMenu(); break;
+    case "add": openAdd(); break;
+    case "key": openKey(); break;
+  }
+});
+$("addBtn").onclick = openAdd;
+$("lookBtn").onclick = openLook;
+$("lookClose").onclick = () => ($("lookDlg").hidden = true);
+for (const seg of ["themeSeg", "backdropSeg"]) {
+  $(seg).addEventListener("click", async (ev) => {
+    const b = ev.target.closest("button[data-v]");
+    if (!b) return;
+    const body = seg === "themeSeg"
+      ? { theme: b.dataset.v || "system", backdrop: state.native ? state.backdrop : "" }
+      : { theme: state.theme || "system", backdrop: b.dataset.v };
+    try { await api("look", body); await load(); markLook(); } catch (e) { toast(e.message, true); }
+  });
+}
+$("infoBtn").onclick = () => ($("infoDlg").hidden = false);
+$("infoClose").onclick = () => ($("infoDlg").hidden = true);
+$("keyChip").onclick = openKey;
+$("keyBtn").onclick = openKey;
+$("refresh").onclick = async () => {
+  const b = $("refresh");
+  b.classList.add("busy");
+  await api("refresh", {}).catch(() => {});
+  setTimeout(async () => { await load(); b.classList.remove("busy"); }, 2500);
+};
+$("addCancel").onclick = () => ($("addDlg").hidden = true);
+$("addSave").onclick = saveAdd;
+$("addSearch").oninput = renderAdd;
+$("addBody").addEventListener("change", (ev) => {
+  const i = ev.target;
+  if (!i.dataset.id) return;
+  if (i.checked) picked.set(i.dataset.id, { id: i.dataset.id, console: i.dataset.c, consoleName: i.dataset.cn, site: i.dataset.s, mac: i.dataset.mac, name: i.dataset.name, img: i.dataset.img || "" });
+  else picked.delete(i.dataset.id);
+  updateAddCount();
+});
+$("keyForm").onsubmit = saveKey;
+$("keyCancel").onclick = () => ($("keyDlg").hidden = true);
+$("keyDateOnly").onclick = async () => {
+  try { await api("expiry", { expires: $("keyExp").value }); $("keyDlg").hidden = true; toast("Expiry date saved."); await load(); }
+  catch (e) { showKeyErr(e.message); }
+};
+$("keyForget").onclick = async () => {
+  const b = $("keyForget");
+  if (b.dataset.armed !== "1") { // a second click confirms, instead of a browser pop-up
+    b.dataset.armed = "1";
+    b.textContent = "Click again to forget";
+    setTimeout(() => { b.dataset.armed = ""; b.textContent = "Forget key"; }, 4000);
+    return;
+  }
+  b.dataset.armed = "";
+  b.textContent = "Forget key";
+  await api("forget", {}).catch((e) => toast(e.message, true));
+  $("keyDlg").hidden = true;
+  await load();
+};
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") {
+    if (!$("menu").hidden) closeMenu();
+    else if (!$("infoDlg").hidden) $("infoDlg").hidden = true;
+    else if (!$("lookDlg").hidden) $("lookDlg").hidden = true;
+    else if (!$("updDlg").hidden) $("updDlg").hidden = true;
+    else if (!$("keyDlg").hidden) $("keyDlg").hidden = true;
+    else if (!$("addDlg").hidden) $("addDlg").hidden = true;
+  }
+});
+document.addEventListener("contextmenu", (ev) => { if (!ev.target.closest("input")) ev.preventDefault(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { applyLook(); render(); });
+
+// Fresh state every 3 s while visible (it's local and cheap); check in with the app every 20 s.
+setInterval(() => { if (!document.hidden) load(); }, 3000);
+setInterval(() => api("ping", {}).catch(() => {}), 20000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+addEventListener("pagehide", () => navigator.sendBeacon("api/bye"));
+api("ping", {}).catch(() => {});
+load().then(() => {
+  if (state && !state.key.set) openKey();
+  else if (/[#&]open=key/.test(location.hash)) openKey();   // for previews
+  else if (/[#&]open=add/.test(location.hash)) openAdd();
+  else if (/[#&]open=info/.test(location.hash)) $("infoDlg").hidden = false;
+  else if (/[#&]open=look/.test(location.hash)) openLook();
+});

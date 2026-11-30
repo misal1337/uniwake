@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Uniwake</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div id="titlebar" class="titlebar" data-drag hidden>
+  <div class="tresize" data-op="size-top"></div>
+  <div class="spacer"></div>
+  <button class="cap" type="button" data-op="min" title="Minimise" aria-label="Minimise">&#xE921;</button>
+  <button class="cap" type="button" data-op="max" id="capMax" title="Maximise" aria-label="Maximise">&#xE922;</button>
+  <button class="cap close" type="button" data-op="close" title="Close" aria-label="Close">&#xE8BB;</button>
+</div>
+<header class="bar" data-drag>
+  <img class="logo" src="icon.svg" alt="">
+  <div class="title">
+    <h1>Uniwake</h1>
+    <button id="keyChip" class="chip" type="button" title="API key"></button>
+  </div>
+  <div class="spacer"></div>
+  <button id="keyBtn" class="btn subtle icon" type="button" title="Site Manager API key: add a new key, change its expiry date" aria-label="Site Manager API key">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 1a4.5 4.5 0 1 1-1.37 8.79L8.5 10.4v1.1a.6.6 0 0 1-.6.6H6.8v1.1a.6.6 0 0 1-.6.6H5.1v1a.6.6 0 0 1-.6.6H1.6a.6.6 0 0 1-.6-.6v-2.4c0-.16.06-.31.18-.42l4.93-4.94A4.5 4.5 0 0 1 10.5 1Zm0 1.2a3.3 3.3 0 0 0-3.1 4.44.6.6 0 0 1-.14.63L2.2 12.33v1.47h1.7v-1a.6.6 0 0 1 .6-.6h1.1v-1.1a.6.6 0 0 1 .6-.6h1.1v-.74c0-.16.06-.31.17-.42l.95-.95a.6.6 0 0 1 .64-.14A3.3 3.3 0 1 0 10.5 2.2Zm1 1.6a.95.95 0 1 1 0 1.9.95.95 0 0 1 0-1.9Z"/></svg>
+  </button>
+  <button id="lookBtn" class="btn subtle icon" type="button" title="Appearance" aria-label="Appearance">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1Zm0 1.2v11.6A5.8 5.8 0 0 0 8 2.2Z"/></svg>
+  </button>
+  <button id="infoBtn" class="btn subtle icon" type="button" title="Requirements and limitations" aria-label="Requirements and limitations">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1a7 7 0 1 1 0 14A7 7 0 0 1 8 1Zm0 1.1a5.9 5.9 0 1 0 0 11.8A5.9 5.9 0 0 0 8 2.1ZM8 7a.6.6 0 0 1 .6.6v3.6a.6.6 0 1 1-1.2 0V7.6A.6.6 0 0 1 8 7Zm0-2.6a.8.8 0 1 1 0 1.6.8.8 0 0 1 0-1.6Z"/></svg>
+  </button>
+  <button id="refresh" class="btn subtle icon" type="button" title="Refresh" aria-label="Refresh">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 7.2a.6.6 0 0 0-.6.6 5 5 0 1 1-1.46-3.54H9.8a.6.6 0 0 0 0 1.2h3a.6.6 0 0 0 .6-.6v-3a.6.6 0 1 0-1.2 0v1.36A6.2 6.2 0 1 0 14.2 7.8a.6.6 0 0 0-.6-.6Z"/></svg>
+  </button>
+  <button id="addBtn" class="btn accent" type="button">Add devices</button>
+</header>
+
+<div id="banner" class="banner" hidden></div>
+
+<main id="list" aria-live="polite"></main>
+
+<footer class="foot"><span id="status"></span><button id="updBtn" class="linkbtn" type="button" title="Check GitHub for a newer version"><span id="ver"></span> · <span id="updLabel">Check for updates</span></button></footer>
+
+<!-- Add devices -->
+<div id="addDlg" class="scrim" hidden>
+  <div class="dialog wide" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+    <div class="dhead">
+      <h2 id="addTitle">Add devices</h2>
+      <p class="sub">Wired devices your consoles report through UniFi Site Manager. Tick the ones you want to wake from this window.</p>
+      <input id="addSearch" class="field" type="search" placeholder="Search by name, IP or MAC" autocomplete="off">
+    </div>
+    <div id="addBody" class="dbody"></div>
+    <div class="dfoot">
+      <span id="addCount" class="muted"></span>
+      <div class="spacer"></div>
+      <button id="addCancel" class="btn" type="button">Cancel</button>
+      <button id="addSave" class="btn accent" type="button">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- API key -->
+<div id="keyDlg" class="scrim" hidden>
+  <form id="keyForm" class="dialog" role="dialog" aria-modal="true" aria-labelledby="keyTitle" autocomplete="off">
+    <div class="dhead">
+      <h2 id="keyTitle">Site Manager API key</h2>
+    </div>
+    <div class="dbody pad">
+      <div id="keyNowBox" class="keynowbox" hidden>
+        <div id="keyNow" class="keynow"></div>
+        <button id="keyForget" class="btn subtle danger" type="button">Forget key</button>
+      </div>
+      <p class="help">Sign in at <b>unifi.ui.com</b>, open <b>Settings → API Keys</b> (Site Manager API) and create a key. Its account must be an owner or admin of the consoles. Paste it here; it is checked with UniFi and then stored <span id="keyWhere">securely</span>.</p>
+      <label class="lbl" for="keyInput">API key</label>
+      <input id="keyInput" class="field mono" type="password" spellcheck="false" placeholder="Paste the key">
+      <label class="lbl" for="keyExp">Expires on</label>
+      <div class="row">
+        <input id="keyExp" class="field" type="date">
+        <button id="keyDateOnly" class="btn" type="button" hidden title="Change only the expiry date of the saved key">Save date</button>
+      </div>
+      <p class="muted small datenote">UniFi doesn't report when a key expires, so the date you enter is used for the reminder.</p>
+      <p id="keyErr" class="err" hidden></p>
+    </div>
+    <div class="dfoot">
+      <div class="spacer"></div>
+
+      <button id="keyCancel" class="btn" type="button">Cancel</button>
+      <button id="keySave" class="btn accent" type="submit">Save key</button>
+    </div>
+  </form>
+</div>
+
+<!-- Appearance -->
+<div id="lookDlg" class="scrim" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="lookTitle">
+    <div class="dhead"><h2 id="lookTitle">Appearance</h2></div>
+    <div class="dbody pad">
+      <div class="setrow">
+        <div class="lbl2">Theme<small>Light, dark, or the same as your system.</small></div>
+        <div class="seg" id="themeSeg">
+          <button type="button" data-v="">System</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button>
+        </div>
+      </div>
+      <div class="setrow" id="backdropRow" hidden>
+        <div class="lbl2">Window background<small>What shows behind the page.</small></div>
+        <div class="seg" id="backdropSeg">
+          <button type="button" data-v="mica">Mica</button><button type="button" data-v="acrylic">Acrylic</button><button type="button" data-v="none">Solid</button>
+        </div>
+      </div>
+      <p class="setnote" id="backdropNote" hidden>Mica tints the window with your desktop wallpaper. Acrylic is a frosted blur of what's behind the window.</p>
+    </div>
+    <div class="dfoot"><div class="spacer"></div><button id="lookClose" class="btn accent" type="button">Done</button></div>
+  </div>
+</div>
+
+<!-- Updates -->
+<div id="updDlg" class="scrim" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="updTitle">
+    <div class="dhead"><h2 id="updTitle">Updates</h2></div>
+    <div class="dbody pad">
+      <p id="updText" class="help"></p>
+      <pre id="updNotes" class="notes" hidden></pre>
+      <p id="updErr" class="err" hidden></p>
+    </div>
+    <div class="dfoot">
+      <button id="updPage" class="btn" type="button" hidden>Open release page</button>
+      <div class="spacer"></div>
+      <button id="updClose" class="btn" type="button">Close</button>
+      <button id="updInstall" class="btn accent" type="button" hidden>Install update</button>
+    </div>
+  </div>
+</div>
+
+<!-- Requirements and limitations -->
+<div id="infoDlg" class="scrim" hidden>
+  <div class="dialog wide" role="dialog" aria-modal="true" aria-labelledby="infoTitle">
+    <div class="dhead"><h2 id="infoTitle">Requirements and limitations</h2></div>
+    <div class="dbody info">
+      <h3>UniFi</h3>
+      <ul>
+        <li><b>UniFi Network Application 11.1 RC</b> (Release Candidate, 11.1.58 or newer) on every console whose devices you want to wake. Wake-on-LAN was added to UniFi in that release, so while 11.1 is a Release Candidate, the console must be on UniFi's Release Candidate channel to get it; 11.0 and older have no wake action, so Uniwake can't wake devices on those consoles until UniFi Network is updated.</li>
+        <li>The site's <b>gateway</b> must be online and on firmware that supports Wake-on-LAN (keep UniFi OS updated). The gateway sends the wake packet on the device's own network (VLAN).</li>
+        <li>A <b>Site Manager API key</b> (unifi.ui.com → Settings → API Keys) from an account that owns or is an admin of the consoles. Keys expire, so enter the expiry date to get a reminder.</li>
+        <li>The console must be online in Site Manager.</li>
+      </ul>
+      <h3>The device</h3>
+      <ul>
+        <li><b>Wired Ethernet only.</b> UniFi refuses to wake Wi-Fi clients.</li>
+        <li>It must stay plugged in to power. After a power cut, most PCs only wake again if the BIOS is set to restore power.</li>
+        <li><b>BIOS/UEFI:</b> turn on Wake on LAN (often called “Power On by PCI-E” or “Resume by LAN”) and turn off ErP / EuP / Deep Sleep, which cut power to the network port when the PC is off.</li>
+        <li><b>Windows:</b> in Device Manager, open the network adapter. On the Power Management tab, tick “Allow this device to wake the computer” and “Only allow a magic packet to wake the computer”. On the Advanced tab, set “Wake on Magic Packet” (and “Shutdown Wake-On-Lan” where listed) to Enabled. To wake from shut down, turn off Fast Startup (Control Panel → Power Options → Choose what the power buttons do).</li>
+        <li><b>Linux:</b> <code>sudo ethtool -s &lt;adapter&gt; wol g</code>. To keep it after a restart with NetworkManager: <code>nmcli connection modify &lt;connection&gt; 802-3-ethernet.wake-on-lan magic</code>.</li>
+        <li><b>Mac:</b> System Settings → Energy (or Battery → Options) → “Wake for network access”.</li>
+      </ul>
+      <h3>Privacy</h3>
+      <ul>
+        <li><b>The API key is encrypted on this computer</b>: with your Windows account (DPAPI), in the macOS Keychain, or in the Linux desktop keyring. A Linux computer without a keyring keeps it in a file only your account can read. The key is never shown in this window and never sent anywhere except to UniFi.</li>
+        <li><b>No telemetry and no data collection.</b> The app has no analytics, crash reporting or accounts, and checks for updates only when you press <i>Check for updates</i> (then it asks <code>api.github.com</code>). Otherwise it only talks to Ubiquiti: <code>api.ui.com</code> (your consoles, their devices, wake requests), and <code>static.ui.com</code> and <code>image.icon-gen.svc.ui.com</code> (the device pictures, kept on disk after the first time). Your device list and settings stay on this computer.</li>
+        <li><b>The source code is on public GitHub</b> (<code>github.com/misal1337/uniwake</code>), and you are free to analyze it yourself or with your own AI agent.</li>
+      </ul>
+      <h3>Limitations</h3>
+      <ul>
+        <li><b>Macs can't be woken from shut down</b>, only from sleep. Even from sleep, Apple silicon Macs often don't respond to Wake-on-LAN; Apple documents no support for it. Windows and Linux PCs can be woken from any of the three apps, including the Mac app: the gateway sends the packet, not this computer.</li>
+        <li>“Online” is what UniFi reports. It can take a minute or two after the PC starts.</li>
+        <li>The app can't tell why a PC didn't wake: if nothing happens, check the settings above on that PC.</li>
+      </ul>
+    </div>
+    <div class="dfoot"><div class="spacer"></div><button id="infoClose" class="btn accent" type="button">Close</button></div>
+  </div>
+</div>
+
+<div id="menu" class="menu" hidden role="menu"></div>
+<div id="toast" class="toast" hidden></div>
+</body>
+</html>

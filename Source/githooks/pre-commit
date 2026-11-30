@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Refuses a commit that contains the Site Manager API key saved on this computer. Enabled by
+# build.ps1 (git config core.hooksPath Source/githooks) once the folder is a git repository.
+# It scans the staged files with the built Uniwake.exe; without it, it lets the commit through
+# with a warning.
+root=$(git rev-parse --show-toplevel)
+exe="$root/Uniwake.exe"
+[ -x "$exe" ] || exe="$root/uniwake"
+if [ ! -x "$exe" ]; then
+	echo "pre-commit: Uniwake isn't built, so the API key check was skipped." >&2
+	exit 0
+fi
+tmp=$(mktemp -d)
+git diff --cached --name-only --diff-filter=ACMR -z | while IFS= read -r -d '' f; do
+	mkdir -p "$tmp/$(dirname "$f")"
+	git show ":$f" > "$tmp/$f"
+done
+"$exe" key scan "$tmp"
+status=$?
+rm -rf "$tmp"
+if [ $status -ne 0 ]; then
+	echo "pre-commit: the API key is in the files above. Commit refused." >&2
+	exit 1
+fi
+exit 0

@@ -1,0 +1,20 @@
+# Builds and packages: published as release assets, never committed.
+*.exe
+*.exe.old
+*.exe.new
+*.old-*
+dist/
+Source/obj/
+*.syso
+*.deb
+*.zip
+*.tar.gz
+*.dmg
+
+# Anything that could hold the user's API key or settings. The app keeps these in the user's
+# profile (%APPDATA%\Uniwake, ~/Library/Application Support/Uniwake, ~/.config/uniwake),
+# never here, but just in case:
+settings.json
+api-key
+*.key
+.env
