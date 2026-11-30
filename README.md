@@ -8,6 +8,13 @@ added for wired clients. The request
 goes through **UniFi Site Manager** (api.ui.com) to the site's console, and that site's gateway sends
 the magic packet on the PC's own network (VLAN).
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+    <img src="docs/screenshot-light.png" width="480" alt="Uniwake on Windows: PCs on two UniFi sites, Home and Office, each with its online state and a Wake button">
+  </picture>
+</p>
+
 ## What you need
 
 - **UniFi Network Application 11.1 RC** (Release Candidate, 11.1.58 or newer) on every console whose
@@ -79,7 +86,7 @@ The same program works from a terminal:
 ```
 uniwake list                     the devices you added, online or not
 uniwake wired                    every wired client on every console
-uniwake wake PC5 -wait           wake a device by name (or any wired client by MAC)
+uniwake wake "Study PC" -wait    wake a device by name (or any wired client by MAC)
 uniwake key set -expires 2026-12-30
 uniwake key                      the key's expiry date and where it is stored
 uniwake serve                    run without a window (prints the local address)
@@ -112,16 +119,6 @@ a random token, and it never sees the API key. Closing the window quits the app.
 
 On Windows, from `Source`: `.\build.ps1`. It needs Go (pure Go, no C compiler) and go-winres. It
 builds every file above, offline.
-
-## Keeping keys out of the repository
-
-The API key lives only in the user's profile, never in this folder. As a guard, every build runs
-`uniwake key scan` over the source and the compiled programs: it decrypts the key saved on the
-building PC in memory (never printing it) and fails the build if the key turns up anywhere, and it
-warns about any other key-shaped text. `Source/githooks/pre-commit` runs the same check on every
-commit (`git config core.hooksPath Source/githooks`, set by the build once this is a git
-repository; it needs a Git with a shell, such as Git for Windows). `.gitignore` keeps builds,
-packages and any settings or key files out of commits.
 
 ## Licence
 
