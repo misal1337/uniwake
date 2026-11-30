@@ -26,6 +26,7 @@ the magic packet on the PC's own network (VLAN).
   **Settings → API Keys**. The key's account must own (or be an admin of) the consoles. One key covers
   every console on that account.
 - On each PC: Wake-on-LAN switched on in the BIOS/UEFI and in the network adapter's power settings,
+  **Fast Startup turned off** on Windows (see [Requirements and limitations](#requirements-and-limitations)),
   a **wired** connection, and power at the wall.
 
 ## Using it
@@ -68,7 +69,10 @@ The **(i)** button in the window lists them. In short:
 - **UniFi Network Application 11.1 RC** (11.1.58 or newer), with the gateway online.
 - **Wired** devices only. UniFi refuses Wi-Fi clients.
 - Wake-on-LAN must be on in the PC's BIOS/UEFI (and ErP/Deep Sleep off) and in its network adapter
-  settings. On Windows, Fast Startup must be off to wake from shut down.
+  settings.
+- **On Windows, turn off Fast Startup**, or the PC won't wake from shut down: open the old
+  **Control Panel → Power Options → Choose what the power buttons do**, click **Change settings that
+  are currently unavailable**, untick **Turn on fast startup (recommended)** and click **Save changes**.
 - **Macs can't be woken from shut down**, only from sleep with "Wake for network access" on, and
   Apple silicon Macs often don't respond even then. Waking Windows and Linux PCs *from* a Mac works,
   because the gateway sends the packet.
