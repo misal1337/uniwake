@@ -20,6 +20,10 @@ import (
 var appVersion = "1.0"
 
 func main() {
+	if androidApp { // started by the Android app's activity (see android_app.go)
+		runAndroid()
+		return
+	}
 	migrateOldName()
 	if len(os.Args) == 2 && os.Args[1] == "--updated" {
 		// Started by the old version after an update: wait for it to quit, then open as usual.

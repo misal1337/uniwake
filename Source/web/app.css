@@ -100,6 +100,29 @@ html[data-scheme="dark"][data-os="linux"] {
   --field: rgba(255,255,255,.1); --field-focus: rgba(255,255,255,.1);
 }
 
+/* ---------- Android (Material 3; the accent is the phone's Material You colour) ---------- */
+html[data-os="android"] {
+  --font: system-ui, Roboto, "Noto Sans", sans-serif;
+  --fs: 15px; --fs-small: 13px; --fs-title: 22px;
+  --bg: #f8f9fc; --card: #ffffff; --card-stroke: transparent; --row-hover: rgba(0,0,0,.04);
+  --text: #1b1b1f; --text2: #45464f; --text3: #75777f;
+  --ctl: color-mix(in srgb, var(--accent) 14%, #fff); --ctl-hover: color-mix(in srgb, var(--accent) 20%, #fff); --ctl-press: color-mix(in srgb, var(--accent) 28%, #fff);
+  --ctl-stroke: transparent; --ctl-stroke-bottom: transparent;
+  --accent: #415f91; --on-accent: #fff; --good: #1b6c2a; --warn: #8a5100; --bad: #ba1a1a;
+  --divider: rgba(0,0,0,.08); --dialog: #f1f3f9; --scrim: rgba(0,0,0,.32);
+  --field: #fff; --field-focus: #fff;
+  --r-ctl: 20px; --r-card: 16px; --r-dialog: 28px; --ctl-h: 40px; --gap: 8px;
+  --shadow: 0 4px 8px 3px rgba(0,0,0,.15), 0 1px 3px rgba(0,0,0,.3);
+}
+html[data-scheme="dark"][data-os="android"] {
+  --bg: #121316; --card: #1e1f23; --row-hover: rgba(255,255,255,.05);
+  --text: #e3e2e6; --text2: #c5c6d0; --text3: #8f9099;
+  --ctl: color-mix(in srgb, var(--accent) 18%, #1e1f23); --ctl-hover: color-mix(in srgb, var(--accent) 26%, #1e1f23); --ctl-press: color-mix(in srgb, var(--accent) 34%, #1e1f23);
+  --accent: #aac7ff; --on-accent: #0a305f; --good: #8bd88f; --warn: #ffb870; --bad: #ffb4ab;
+  --divider: rgba(255,255,255,.1); --dialog: #26272b; --scrim: rgba(0,0,0,.5);
+  --field: #1e1f23; --field-focus: #1e1f23;
+}
+
 /* ---------- layout ---------- */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -350,3 +373,78 @@ html[data-backdrop="mica"] .cap:not(:hover) { color: var(--text2); }
 .keynowbox .keynow { flex: 1; background: none; border: 0; padding: 4px 0; margin: 0; }
 .keynowbox .btn { flex: none; }
 .datenote { margin: 6px 0 0; }
+/* ---------- Android: components and a full-screen layout for phones, tablets and TV ---------- */
+html[data-os="android"] body { -webkit-tap-highlight-color: transparent; }
+html[data-os="android"] .bar { padding: 12px 8px 8px 16px; gap: 2px; }
+html[data-os="android"] h1 { font-weight: 400; }
+html[data-os="android"] .title { flex: 1; overflow: hidden; }
+html[data-os="android"] .chip { overflow: hidden; text-overflow: ellipsis; }
+html[data-os="android"] .btn { font-weight: 500; letter-spacing: .1px; border: 0; padding: 0 24px; }
+html[data-os="android"] .btn.accent { border: 0; }
+html[data-os="android"] .btn.subtle { background: transparent; padding: 0 12px; }
+html[data-os="android"] .btn.icon { width: 48px; height: 48px; border-radius: 50%; padding: 0; }
+html[data-os="android"] .btn.icon svg { width: 20px; height: 20px; }
+html[data-os="android"] .btn:hover { background: var(--ctl-hover); }
+html[data-os="android"] .btn.accent:hover { background: var(--accent); }
+html[data-os="android"] .btn.subtle:hover { background: var(--row-hover); }
+html[data-os="android"] :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+html[data-os="android"] .arow:focus-within { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: var(--r-card); }
+/* "Add devices" is a floating action button */
+html[data-os="android"] #addBtn { position: fixed; right: 16px; bottom: 44px; z-index: 5; height: 56px; border-radius: 16px; padding: 0 20px;
+  box-shadow: 0 4px 8px 3px rgba(0,0,0,.15), 0 1px 3px rgba(0,0,0,.3); font-size: 15px; }
+html[data-os="android"] main { padding: 4px 16px 96px; }
+html[data-os="android"] .ghead { font-size: 14px; font-weight: 500; color: var(--accent); margin: 8px 4px 8px; }
+html[data-os="android"] .cards { gap: 8px; }
+html[data-os="android"] .dev { border: 0; border-radius: var(--r-card); min-height: 72px; padding: 8px 8px 8px 16px; gap: 14px; }
+html[data-os="android"] .dicon, html[data-os="android"] .dicon img { width: 40px; height: 40px; }
+html[data-os="android"] .dname { font-weight: 400; font-size: 16px; }
+html[data-os="android"] .dev .btn.wakebtn { width: auto; min-width: 88px; padding: 0 18px; }
+html[data-os="android"] .dev .btn.icon { width: 40px; height: 40px; }
+html[data-os="android"] .foot { padding: 6px 16px 12px; }
+html[data-os="android"] .banner { border: 0; border-radius: var(--r-card); }
+html[data-os="android"] .field { height: 52px; border-radius: 4px; border: 1px solid var(--text3); padding: 0 14px; font-size: 16px; }
+html[data-os="android"] .field:focus { border: 2px solid var(--accent); padding: 0 13px; }
+html[data-os="android"] .dialog { border: 0; }
+html[data-os="android"] .dhead { padding: 24px 24px 8px; }
+html[data-os="android"] .dhead h2 { font-weight: 400; font-size: 24px; }
+html[data-os="android"] .dfoot { padding: 16px 24px 24px; background: transparent; border: 0; }
+html[data-os="android"] .arows { border: 0; }
+html[data-os="android"] .arow { min-height: 64px; padding: 8px 16px; }
+html[data-os="android"] .arow input { width: 20px; height: 20px; }
+html[data-os="android"] .menu { border-radius: 4px; border: 0; padding: 8px 0; min-width: 200px; background: var(--dialog); }
+html[data-os="android"] .menu button { height: 48px; padding: 0 16px; border-radius: 0; }
+html[data-os="android"] .menu button:hover { background: var(--row-hover); }
+html[data-os="android"] .seg { border-radius: 20px; border: 1px solid var(--text3); background: transparent; }
+html[data-os="android"] .seg button { height: 40px; padding: 0 16px; }
+html[data-os="android"] .seg button + button { border-left: 1px solid var(--text3); }
+html[data-os="android"] .seg button[aria-pressed="true"] { background: var(--ctl-press); color: var(--text); }
+html[data-os="android"] .toast { bottom: 112px; border-radius: 4px; background: #313033; color: #f4eff4; padding: 14px 16px; }
+html[data-os="android"][data-scheme="dark"] .toast { background: #e3e2e6; color: #313033; }
+html[data-os="android"] ::-webkit-scrollbar { width: 0; height: 0; }
+html[data-os="android"] .chip:hover, html[data-os="android"] .linkbtn:hover { text-decoration: none; }
+/* phones: the wide dialogs fill the screen */
+@media (max-width: 599px) {
+  html[data-os="android"] .scrim:has(.dialog.wide) { padding: 0; }
+  html[data-os="android"] .dialog.wide { width: 100%; height: 100%; border-radius: 0; }
+  html[data-os="android"] .logo { display: none; }
+}
+/* tablets, foldables and TVs: two columns of devices */
+@media (min-width: 840px) {
+  html[data-os="android"] .bar { padding: 20px 20px 12px 28px; }
+  html[data-os="android"] main { padding: 4px 28px 104px; }
+  html[data-os="android"] .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; }
+  html[data-os="android"] .foot { padding: 8px 28px 16px; }
+  html[data-os="android"] #addBtn { right: 28px; bottom: 52px; }
+}
+/* small phones (360–399 dp): tighter header and rows, so names keep more room */
+@media (max-width: 399px) {
+  html[data-os="android"] .bar { padding: 10px 4px 6px 16px; gap: 0; }
+  html[data-os="android"] .bar .btn.icon { width: 40px; height: 40px; }
+  html[data-os="android"] h1 { font-size: 20px; }
+  html[data-os="android"] main { padding: 4px 12px 96px; }
+  html[data-os="android"] .dev { padding: 8px 4px 8px 12px; gap: 10px; }
+  html[data-os="android"] .dicon, html[data-os="android"] .dicon img { width: 32px; height: 32px; }
+  html[data-os="android"] .dev .btn.wakebtn { min-width: 72px; padding: 0 14px; }
+  html[data-os="android"] .dev .btn.icon { width: 36px; }
+}
+html[data-os="android"] .bar > .spacer { display: none; }

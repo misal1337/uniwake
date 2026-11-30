@@ -1,7 +1,8 @@
-# Uniwake v1.0
+# Uniwake v1.1
 
 Wake wired PCs on any of your UniFi sites from anywhere: from home to the office and back, with no
-port forwarding and no VPN. Works on **Windows**, **macOS** and **Debian-based Linux**.
+port forwarding and no VPN. Works on **Windows**, **macOS**, **Debian-based Linux** and **Android**
+(phones, tablets and Android TV).
 
 It uses the Wake-on-LAN action that **UniFi Network Application 11.1** (Release Candidate, 11.1.58)
 added for wired clients. The request
@@ -49,9 +50,9 @@ remove it.
 
 ## Privacy
 
-- **The API key is encrypted on your computer**: DPAPI for your Windows account, the macOS Keychain, or
-  the Linux desktop keyring. A Linux machine without a keyring keeps it in a file only your account can
-  read. The window never sees the key, and the key goes nowhere except to UniFi.
+- **The API key is encrypted on your device**: DPAPI for your Windows account, the macOS Keychain, the
+  Linux desktop keyring, or the Android Keystore. A Linux machine without a keyring keeps it in a file
+  only your account can read. The window never sees the key, and the key goes nowhere except to UniFi.
 - **No telemetry, no data collection.** No analytics, crash reports or accounts. Updates are checked only
   when you press **Check for updates** (it asks `api.github.com`). Otherwise the app only connects to
   Ubiquiti: `api.ui.com` for your consoles, devices and wake requests, and `static.ui.com` /
@@ -76,8 +77,8 @@ The **(i)** button in the window lists them. In short:
 
 The version at the bottom right is also a **Check for updates** button. It asks GitHub for the newest
 release only when you press it. On Windows, a newer version can be installed from there: the app
-downloads it, checks it against GitHub's SHA-256 checksum, replaces itself and restarts. On macOS and
-Linux it opens the release page.
+downloads it, checks it against GitHub's SHA-256 checksum, replaces itself and restarts. On macOS,
+Linux and Android it opens the release page.
 
 ## Command line
 
@@ -97,15 +98,18 @@ On Windows run `"Uniwake.exe" <command>`. On macOS the program is
 
 ## Installing
 
+Download from the [Releases page](https://github.com/misal1337/uniwake/releases/latest):
+
 | System | File | How |
 |---|---|---|
 | Windows 10/11 x64 | `Uniwake.exe` | Run it; nothing to install. |
-| macOS 11+ (Apple silicon and Intel) | `dist/Uniwake-1.0-macOS.zip` | Unzip and move **Uniwake** to Applications. It isn't notarised yet: the first time, right-click it and choose **Open**, or run `xattr -dr com.apple.quarantine "/Applications/Uniwake.app"`. |
-| Debian, Ubuntu, Linux Mint, Pop!_OS, elementary, Zorin, Kali, MX, Raspberry Pi OS (64-bit) … | `dist/uniwake_1.0_amd64.deb` or `_arm64.deb` | `sudo apt install ./uniwake_1.0_amd64.deb` |
-| Any other Linux | `dist/uniwake-1.0-linux-amd64.tar.gz` / `arm64` | Unpack and run `uniwake`. |
+| macOS 11+ (Apple silicon and Intel) | `Uniwake-1.1-macOS.zip` | Unzip and move **Uniwake** to Applications. It isn't notarised yet: the first time, right-click it and choose **Open**, or run `xattr -dr com.apple.quarantine "/Applications/Uniwake.app"`. |
+| Debian, Ubuntu, Linux Mint, Pop!_OS, elementary, Zorin, Kali, MX, Raspberry Pi OS (64-bit) … | `uniwake_1.1_amd64.deb` or `_arm64.deb` | `sudo apt install ./uniwake_1.1_amd64.deb` |
+| Any other Linux | `uniwake-1.1-linux-amd64.tar.gz` / `arm64` | Unpack and run `uniwake`. |
+| Android 12+ phones, tablets and Android TV (ARM 32/64-bit) | `Uniwake-1.1-android.apk` | Open the file on the device and allow installing from that app when Android asks. On a TV, copy it over with a file manager app or `adb install`. |
 
-The Linux and macOS programs are static Go binaries, so they don't depend on the distro's library
-versions.
+The Linux, macOS and Android programs are static Go binaries, so they don't depend on the system's
+library versions.
 
 ## The window
 
@@ -115,10 +119,14 @@ window in Edge, Chrome, Chromium, Brave or Vivaldi, whichever is installed, usin
 Without one of those it opens in your default browser. The page is served on 127.0.0.1 only, behind
 a random token, and it never sees the API key. Closing the window quits the app.
 
+On Android the same page fills the screen in Material 3 style, with your Material You colour, and
+works with a TV remote's arrow keys. The back button closes dialogs, then the app.
+
 ## Building
 
-On Windows, from `Source`: `.\build.ps1`. It needs Go (pure Go, no C compiler) and go-winres. It
-builds every file above, offline.
+On Windows, from `Source`: `.\build.ps1`. It needs Go (pure Go, no C compiler) and go-winres. For
+the Android app it also needs the Android SDK (build-tools 36.1.0 and platform 36) and a JDK 21. It
+builds every file above.
 
 ## Licence
 

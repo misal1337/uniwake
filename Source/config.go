@@ -40,7 +40,13 @@ func (d Device) id() string { return d.Console + "/" + d.Site + "/" + d.MAC }
 
 var cfgMu sync.Mutex
 
+// hostOS is the system the page draws itself for ("android" in the Android app).
+var hostOS = runtime.GOOS
+
 func configDir() string {
+	if d := os.Getenv("UNIWAKE_CONFIG_DIR"); d != "" { // the Android app's private folder
+		return d
+	}
 	base, err := os.UserConfigDir()
 	if err != nil {
 		base = "."
@@ -137,6 +143,8 @@ func storeLabel(s string) string {
 		return "Desktop keyring (Secret Service)"
 	case "file":
 		return "File readable only by you (no keyring found)"
+	case "android-keystore":
+		return "Encrypted with the Android Keystore"
 	}
 	return ""
 }

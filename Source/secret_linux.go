@@ -1,3 +1,5 @@
+//go:build !androidapp
+
 package main
 
 import (

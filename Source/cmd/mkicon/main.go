@@ -72,6 +72,57 @@ func draw(size int, inset float64) *image.NRGBA {
 	return img
 }
 
+// drawAdaptive renders one layer of an Android adaptive icon (108 dp canvas, of which the launcher
+// shows roughly the middle 72 dp): "bg" is the blue gradient filling the whole canvas, "fg" the white
+// power symbol alone, sized as on the tile.
+func drawAdaptive(size int, layer string) *image.NRGBA {
+	img := image.NewNRGBA(image.Rect(0, 0, size, size))
+	const ss = 5
+	span := 60.0 * 108 / 72 // the 60-unit tile spans the visible 72 dp
+	off := 32 - span/2
+	cx, cy, r := 32.0, 33.17, 16.0
+	gap := math.Asin(9.9 / 16)
+	const stroke = 5.5
+	for py := 0; py < size; py++ {
+		for px := 0; px < size; px++ {
+			var tr, tg, tb, ta float64
+			for sy := 0; sy < ss; sy++ {
+				for sx := 0; sx < ss; sx++ {
+					x := off + (float64(px)+(float64(sx)+0.5)/ss)/float64(size)*span
+					y := off + (float64(py)+(float64(sy)+0.5)/ss)/float64(size)*span
+					if layer == "bg" {
+						t := math.Max(0, math.Min(1, (y-2)/60))
+						tr += lerp(0x2f, 0x00, t)
+						tg += lerp(0x8c, 0x62, t)
+						tb += lerp(0xff, 0xd6, t)
+						ta++
+						continue
+					}
+					dLine := segDist(x, y, 32, 13, 32, 32)
+					dx, dy := x-cx, y-cy
+					ang := math.Atan2(dx, -dy)
+					var dArc float64
+					if math.Abs(ang) >= gap {
+						dArc = math.Abs(math.Hypot(dx, dy) - r)
+					} else {
+						ex, ey := cx+r*math.Sin(gap), cy-r*math.Cos(gap)
+						dArc = math.Min(math.Hypot(x-ex, y-ey), math.Hypot(x-(2*cx-ex), y-ey))
+					}
+					if math.Min(dLine, dArc) <= stroke/2 {
+						tr, tg, tb, ta = tr+255, tg+255, tb+255, ta+1
+					}
+				}
+			}
+			if ta == 0 {
+				continue
+			}
+			n := float64(ss * ss)
+			img.SetNRGBA(px, py, color.NRGBA{uint8(tr / ta), uint8(tg / ta), uint8(tb / ta), uint8(math.Round(ta / n * 255))})
+		}
+	}
+	return img
+}
+
 func lerp(a, b, t float64) float64 { return a + (b-a)*t }
 
 func inRoundRect(x, y, lo, hi, rad float64) bool {
@@ -159,6 +210,12 @@ func main() {
 	for _, s := range []int{16, 24, 32, 48, 64, 128, 256, 512} {
 		must(os.WriteFile(filepath.Join(dir, "hicolor", fmt.Sprintf("%d.png", s)), pngBytes(draw(s, 0)), 0o644))
 	}
+	// Android: adaptive icon layers at xxxhdpi (108 dp × 4); the symbol doubles as the monochrome
+	// layer for themed icons.
+	ad := filepath.Join(dir, "android-res", "mipmap-xxxhdpi")
+	must(os.MkdirAll(ad, 0o755))
+	must(os.WriteFile(filepath.Join(ad, "ic_bg.png"), pngBytes(drawAdaptive(432, "bg")), 0o644))
+	must(os.WriteFile(filepath.Join(ad, "ic_fg.png"), pngBytes(drawAdaptive(432, "fg")), 0o644))
 }
 
 func must(err error) {

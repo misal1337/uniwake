@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -247,7 +246,7 @@ func (s *server) apiState(http.ResponseWriter, *http.Request) (any, error) {
 		backdrop = "none" // a browser window paints its own background
 	}
 	return map[string]any{
-		"version": appVersion, "os": runtime.GOOS, "native": s.native,
+		"version": appVersion, "os": hostOS, "native": s.native,
 		"theme": c.Theme, "backdrop": backdrop,
 		"key": c.keyInfo(), "unauthorized": s.authBad, "error": s.lastErr,
 		"devices": views, "accentLight": light, "accentDark": dark,

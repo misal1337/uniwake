@@ -23,9 +23,10 @@ async function api(path, body) {
 }
 
 function platform() {
-  const forced = /[#&]os=(windows|darwin|linux)/.exec(location.hash); // for previews of the other looks
+  const forced = /[#&]os=(windows|darwin|linux|android)/.exec(location.hash); // for previews of the other looks
   if (forced) return forced[1];
   const ua = navigator.userAgent;
+  if (window.UniwakeAndroid || /Android/.test(ua)) return "android";
   if (/Mac OS X|Macintosh/.test(ua)) return "darwin";
   if (/Windows/.test(ua)) return "windows";
   return "linux";
@@ -36,13 +37,24 @@ document.documentElement.dataset.os = platform();
 function applyLook() {
   const root = document.documentElement;
   const theme = state ? state.theme : "";
-  root.dataset.scheme = theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const sysDark = window.UniwakeAndroid ? UniwakeAndroid.systemDark() : matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.scheme = theme || (sysDark ? "dark" : "light");
   root.dataset.backdrop = state && state.native ? state.backdrop : "none";
   root.style.colorScheme = root.dataset.scheme;
   const framed = !!(state && state.native);
   $("titlebar").hidden = !framed;
   document.body.classList.toggle("framed", framed);
+  if (window.UniwakeAndroid) { // the status and navigation bars follow the page
+    const m = /(\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(document.body).backgroundColor);
+    const bg = m ? "#" + [m[1], m[2], m[3]].map((n) => (+n).toString(16).padStart(2, "0")).join("") : "#000000";
+    const sig = bg + root.dataset.scheme;
+    if (sig !== lastBars) UniwakeAndroid.theme(root.dataset.scheme === "dark", bg);
+    lastBars = sig;
+  }
 }
+let lastBars = "";
+// Android: the activity calls this when the system switches between light and dark.
+window.__sys = () => { applyLook(); render(); };
 
 // The app's own window tells the page whether it is maximised (for the caption button's icon).
 window.__wnd = (x, y, maxed) => {
@@ -208,7 +220,8 @@ function iconHTML(icon, dot) {
 
 function applyAccent() {
   const root = document.documentElement;
-  if (platform() !== "windows" || !state.accentLight) { root.style.removeProperty("--accent"); return; }
+  // Windows' accent colour, or Android's Material You colour.
+  if (!/^(windows|android)$/.test(platform()) || !state.accentLight) { root.style.removeProperty("--accent"); return; }
   const dark = root.dataset.scheme === "dark";
   root.style.setProperty("--accent", dark ? state.accentDark : state.accentLight);
 }
@@ -267,7 +280,10 @@ function openMenu(btn, id) {
     if (a === "up") { [list[i - 1], list[i]] = [list[i], list[i - 1]]; await saveDevices(list); }
     else if (a === "down") { [list[i + 1], list[i]] = [list[i], list[i + 1]]; await saveDevices(list); }
     else if (a === "remove") { list.splice(i, 1); await saveDevices(list); toast(d.name + " removed. Add it back with Add devices."); }
-    else if (a === "copy") { navigator.clipboard?.writeText(d.mac); toast("Copied " + d.mac); }
+    else if (a === "copy") {
+      if (window.UniwakeAndroid) UniwakeAndroid.copy(d.mac); else navigator.clipboard?.writeText(d.mac);
+      toast("Copied " + d.mac);
+    }
   };
 }
 function closeMenu() { $("menu").hidden = true; }
@@ -526,16 +542,65 @@ $("keyForget").onclick = async () => {
   $("keyDlg").hidden = true;
   await load();
 };
-document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape") {
-    if (!$("menu").hidden) closeMenu();
-    else if (!$("infoDlg").hidden) $("infoDlg").hidden = true;
-    else if (!$("lookDlg").hidden) $("lookDlg").hidden = true;
-    else if (!$("updDlg").hidden) $("updDlg").hidden = true;
-    else if (!$("keyDlg").hidden) $("keyDlg").hidden = true;
-    else if (!$("addDlg").hidden) $("addDlg").hidden = true;
+// Closes the menu or the top dialog; false when nothing was open. Escape, and Back on Android.
+function closeTop() {
+  if (!$("menu").hidden) { closeMenu(); return true; }
+  for (const id of ["infoDlg", "lookDlg", "updDlg", "keyDlg", "addDlg"]) {
+    if (!$(id).hidden) { $(id).hidden = true; return true; }
   }
+  return false;
+}
+window.__back = closeTop;
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") closeTop();
 });
+
+// Android TV remotes (and keyboards on tablets): the arrow keys move the focus to the nearest
+// control in that direction, within the open menu or dialog if there is one.
+if (platform() === "android") {
+  const focusables = () => {
+    const scope = !$("menu").hidden ? $("menu") : [...document.querySelectorAll(".scrim")].find((s) => !s.hidden) || document;
+    return [...scope.querySelectorAll("button, input, summary, [tabindex]:not([tabindex='-1'])")].filter((el) => {
+      if (el.disabled || el.closest("[hidden]")) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+  };
+  document.addEventListener("keydown", (ev) => {
+    const dirs = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+    const t = ev.target;
+    if (ev.key === "Enter" && t.type === "checkbox") { ev.preventDefault(); t.click(); return; }
+    const d = dirs[ev.key];
+    if (!d) return;
+    const typing = t.tagName === "INPUT" && !/checkbox|radio|button|submit/.test(t.type);
+    if (typing && d[0] !== 0) return; // left/right move the caret
+    const list = focusables();
+    if (!list.length) return;
+    ev.preventDefault();
+    if (!list.includes(t)) { list[0].focus(); list[0].scrollIntoView({ block: "nearest" }); return; }
+    const a = t.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+    let best = null, bestScore = Infinity;
+    for (const el of list) {
+      if (el === t) continue;
+      const b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
+      const along = (bx - ax) * d[0] + (by - ay) * d[1];   // distance in the key's direction
+      const across = Math.abs((bx - ax) * d[1]) + Math.abs((by - ay) * d[0]);
+      if (along <= 1) continue;
+      const score = along + across * 2.5;
+      if (score < bestScore) { bestScore = score; best = el; }
+    }
+    if (best) { best.focus(); best.scrollIntoView({ block: "nearest" }); }
+  });
+  // A dialog that opens takes the focus, so the remote works in it at once.
+  const mo = new MutationObserver(() => {
+    const open = [...document.querySelectorAll(".scrim")].find((s) => !s.hidden);
+    if (open && !open.contains(document.activeElement)) {
+      const first = open.querySelector("input:not([type='checkbox']), button.accent, button");
+      if (first && !matchMedia("(pointer: coarse)").matches) first.focus();
+    }
+  });
+  for (const s of document.querySelectorAll(".scrim")) mo.observe(s, { attributes: true, attributeFilter: ["hidden"] });
+}
 document.addEventListener("contextmenu", (ev) => { if (!ev.target.closest("input")) ev.preventDefault(); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { applyLook(); render(); });
 

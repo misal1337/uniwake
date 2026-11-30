@@ -39,14 +39,67 @@ func main() {
 			usage()
 		}
 		must(makeMac(os.Args[2], os.Args[3], os.Args[4], os.Args[5], os.Args[6]))
+	case "apk":
+		if len(os.Args) != 6 {
+			usage()
+		}
+		must(makeAPK(os.Args[2], os.Args[3], os.Args[4], os.Args[5]))
 	default:
 		usage()
 	}
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: mkpkg deb <arch> <binary> <version> <icon dir> <out.deb>\n       mkpkg mac <amd64> <arm64> <version> <AppIcon.icns> <out.zip>")
+	fmt.Fprintln(os.Stderr, "usage: mkpkg deb <arch> <binary> <version> <icon dir> <out.deb>\n       mkpkg mac <amd64> <arm64> <version> <AppIcon.icns> <out.zip>\n       mkpkg apk <resources.apk> <classes.dex> <lib dir> <out.apk>")
 	os.Exit(2)
+}
+
+// makeAPK adds the compiled Java (classes.dex) and the core for each ABI (<lib dir>/<abi>/
+// libuniwake.so) to the package aapt2 made from the manifest and resources. Entries from aapt2 are
+// copied as they are (resources.arsc must stay uncompressed); zipalign and apksigner run after.
+func makeAPK(resAPK, dex, libDir, out string) error {
+	zr, err := zip.OpenReader(resAPK)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	for _, f := range zr.File {
+		if err := zw.Copy(f); err != nil {
+			return err
+		}
+	}
+	add := func(name, src string) error {
+		data, err := os.ReadFile(src)
+		if err != nil {
+			return err
+		}
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: stamp})
+		if err != nil {
+			return err
+		}
+		_, err = w.Write(data)
+		return err
+	}
+	if err := add("classes.dex", dex); err != nil {
+		return err
+	}
+	abis, err := os.ReadDir(libDir)
+	if err != nil {
+		return err
+	}
+	for _, a := range abis {
+		if a.IsDir() {
+			if err := add("lib/"+a.Name()+"/libuniwake.so", filepath.Join(libDir, a.Name(), "libuniwake.so")); err != nil {
+				return err
+			}
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return err
+	}
+	return os.WriteFile(out, b.Bytes(), 0o644)
 }
 
 func must(err error) {

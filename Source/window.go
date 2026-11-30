@@ -80,6 +80,9 @@ func forgetPlacements(prof string) {
 }
 
 func cacheDir() string {
+	if d := os.Getenv("UNIWAKE_CACHE_DIR"); d != "" { // the Android app's cache folder
+		return d
+	}
 	base, err := os.UserCacheDir()
 	if err != nil {
 		base = os.TempDir()
