@@ -1,4 +1,4 @@
-# Uniwake v1.1
+# Uniwake v1.2
 
 Wake wired PCs on any of your UniFi sites from anywhere: from home to the office and back, with no
 port forwarding and no VPN. Works on **Windows**, **macOS**, **Debian-based Linux** and **Android**
@@ -129,10 +129,10 @@ Download from the [Releases page](https://github.com/misal1337/uniwake/releases/
 | System | File | How |
 |---|---|---|
 | Windows 10/11 x64 | `Uniwake.exe` | Run it; nothing to install. |
-| macOS 11+ (Apple silicon and Intel) | `Uniwake-1.1-macOS.zip` | Unzip and move **Uniwake** to Applications. It isn't notarised yet: the first time, right-click it and choose **Open**, or run `xattr -dr com.apple.quarantine "/Applications/Uniwake.app"`. |
-| Debian, Ubuntu, Linux Mint, Pop!_OS, elementary, Zorin, Kali, MX, Raspberry Pi OS (64-bit) … | `uniwake_1.1_amd64.deb` or `_arm64.deb` | `sudo apt install ./uniwake_1.1_amd64.deb` |
-| Any other Linux | `uniwake-1.1-linux-amd64.tar.gz` / `arm64` | Unpack and run `uniwake`. |
-| Android 12+ phones, tablets and Android TV (ARM 32/64-bit) | `Uniwake-1.1-android.apk` | Open the file on the device and allow installing from that app when Android asks. On a TV, copy it over with a file manager app or `adb install`. |
+| macOS 11+ (Apple silicon and Intel) | `Uniwake-1.2-macOS.zip` | Unzip and move **Uniwake** to Applications. It isn't notarised yet: the first time, right-click it and choose **Open**, or run `xattr -dr com.apple.quarantine "/Applications/Uniwake.app"`. |
+| Debian, Ubuntu, Linux Mint, Pop!_OS, elementary, Zorin, Kali, MX, Raspberry Pi OS (64-bit) … | `uniwake_1.2_amd64.deb` or `_arm64.deb` | `sudo apt install ./uniwake_1.2_amd64.deb` |
+| Any other Linux | `uniwake-1.2-linux-amd64.tar.gz` / `arm64` | Unpack and run `uniwake`. |
+| Android 12+ phones, tablets and Android TV (ARM 32/64-bit) | `Uniwake-1.2-android.apk` | Open the file on the device and allow installing from that app when Android asks. On a TV, copy it over with a file manager app or `adb install`. |
 
 The Linux, macOS and Android programs are static Go binaries, so they don't depend on the system's
 library versions.

@@ -766,6 +766,11 @@ if (platform() === "android") {
     const scope = !$("menu").hidden ? $("menu") : [...document.querySelectorAll(".scrim")].find((s) => !s.hidden) || document;
     return [...scope.querySelectorAll("button, input, summary, [tabindex]:not([tabindex='-1'])")].filter((el) => {
       if (el.disabled || el.closest("[hidden]")) return false;
+      // Inside a closed "Probably can't be woken" group: Chromium still gives these a position,
+      // but they can't take the focus (the remote used to get stuck on the row above them).
+      const det = el.closest("details");
+      if (det && !det.open && !(el.tagName === "SUMMARY" && el.parentElement === det)) return false;
+      if (el.checkVisibility && !el.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true })) return false;
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     });
@@ -824,19 +829,34 @@ if (platform() === "android") {
     const a = t.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
     let best = null;
     if (d[1]) {
-      // Up/down go to the nearest line of controls past this one's edge (so the next row is never
-      // skipped, also from the right-hand column of the TV's two-column grid), then to the control
-      // on that line closest across.
+      // Up/down move through the screen's sections in order (title bar → list → Add devices →
+      // footer; in a dialog: top → scrolling list → buttons). Screen positions are compared only
+      // within one section: rows scrolled out of a dialog's list sit below its buttons on screen,
+      // which used to send the remote to Cancel, or nowhere.
+      const sec = (el) => {
+        if (el.id === "addBtn") return 2;
+        const s = el.closest(".bar, .dhead, main, .dbody, .foot, .dfoot");
+        return !s ? 0 : s.matches(".bar, .dhead") ? 0 : s.matches("main, .dbody") ? 1 : 3;
+      };
+      const here = sec(t);
       const c = [];
       for (const el of list) {
         if (el === t) continue;
-        const b = el.getBoundingClientRect();
+        const b = el.getBoundingClientRect(), s = sec(el);
+        if (s !== here && (s - here) * d[1] < 0) continue; // a section the other way
         const gap = d[1] > 0 ? b.top - a.bottom : a.top - b.bottom;
-        if (gap < -2) continue;
-        c.push({ el, gap, across: Math.abs(b.left + b.width / 2 - ax) });
+        if (s === here && gap < -2) continue;
+        c.push({ el, s, b, across: Math.abs(b.left + b.width / 2 - ax) });
       }
-      const near = Math.min(...c.map((x) => x.gap));
-      let line = c.filter((x) => x.gap <= near + 16);
+      // This section first; else the next section with anything in it, from its near edge.
+      let pool = c.filter((x) => x.s === here);
+      if (!pool.length && c.length) {
+        const next = d[1] > 0 ? Math.min(...c.map((x) => x.s)) : Math.max(...c.map((x) => x.s));
+        pool = c.filter((x) => x.s === next);
+      }
+      for (const x of pool) x.gap = d[1] > 0 ? x.b.top : -x.b.bottom;
+      const near = Math.min(...pool.map((x) => x.gap));
+      let line = pool.filter((x) => x.gap <= near + 16);
       const same = t.dataset.act && line.filter((x) => x.el.dataset.act === t.dataset.act); // Wake → Wake
       if (same && same.length) line = same;
       for (const x of line) if (!best || x.across < best.across) best = x;
