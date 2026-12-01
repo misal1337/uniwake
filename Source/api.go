@@ -60,6 +60,10 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader, ou
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("User-Agent", "Uniwake/"+appVersion)
+	con := consoleOf(path)
+	if err := limiter.wait(ctx, con); err != nil { // UniFi's 100 a minute per console (ratelimit.go)
+		return err
+	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return friendlyNetErr(err)
@@ -71,6 +75,9 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader, ou
 	}
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden && strings.Contains(string(data), "unauthorized") {
 		return ErrUnauthorized
+	}
+	if resp.StatusCode == http.StatusTooManyRequests {
+		limiter.tooMany(con)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		e := &APIError{Status: resp.StatusCode}
@@ -119,7 +126,7 @@ func friendlyAPIMessage(e *APIError) string {
 	}
 	switch {
 	case e.Status == 429:
-		return "UniFi's cloud is rate-limiting requests: wait a minute and try again"
+		return "UniFi is limiting requests to this console (100 a minute): Uniwake waits a minute before trying again"
 	case e.Status == 404 && e.Message == "":
 		return "Not found: the console may need UniFi Network 11.1.58 or newer"
 	case e.Status >= 500 && e.Message == "":

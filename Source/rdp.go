@@ -1,0 +1,175 @@
+package main
+
+// Remote Desktop (Windows app only): per device, an address (Tailscale IP, static IP or DDNS name),
+// a port, a user name and a password. The password is kept encrypted (DPAPI on Windows) and never
+// goes back to the page. Connect hands the login to Windows (Credential Manager, the entry Remote
+// Desktop Connection itself reads) and starts mstsc.exe; see rdp_windows.go.
+
+import (
+	"errors"
+	"net"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// RDPEntry is one device's Remote Desktop settings, kept in Config.RDP under the device's id.
+type RDPEntry struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port,omitempty"`
+	User     string `json:"user,omitempty"`
+	PassBlob string `json:"passBlob,omitempty"` // encrypted password, base64
+}
+
+func (e RDPEntry) port() int {
+	if e.Port <= 0 {
+		return 3389
+	}
+	return e.Port
+}
+
+// address is what mstsc's /v: takes: host, host:port, [v6]:port.
+func (e RDPEntry) address() string {
+	h := e.Host
+	if strings.Contains(h, ":") {
+		h = "[" + h + "]"
+	}
+	if e.port() == 3389 {
+		return h
+	}
+	return h + ":" + strconv.Itoa(e.port())
+}
+
+var hostRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*\.?$`)
+
+func cleanHost(h string) (string, error) {
+	h = strings.TrimSpace(h)
+	h = strings.TrimPrefix(strings.TrimPrefix(h, "rdp://"), "//")
+	h = strings.Trim(h, "[]")
+	if h == "" {
+		return "", errors.New("enter the PC's address: a Tailscale IP, a static IP or a DDNS name")
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.String(), nil
+	}
+	if len(h) > 253 || !hostRe.MatchString(h) {
+		return "", errors.New("that address doesn't look right: use an IP address or a name like pc.example.com (the port goes in its own box)")
+	}
+	return strings.TrimSuffix(strings.ToLower(h), "."), nil
+}
+
+type rdpView struct {
+	Host        string `json:"host"`
+	Port        int    `json:"port"`
+	User        string `json:"user"`
+	HasPassword bool   `json:"hasPassword"`
+	Address     string `json:"address"`
+}
+
+func (s *server) apiRDP(_ http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct {
+		Action   string `json:"action"`
+		ID       string `json:"id"`
+		Host     string `json:"host"`
+		Port     string `json:"port"`
+		User     string `json:"user"`
+		Password string `json:"password"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		return nil, err
+	}
+	if !rdpSupported {
+		return nil, errors.New("Remote Desktop is only in the Windows app")
+	}
+	c := loadConfig()
+	known := false
+	for _, d := range c.Devices {
+		if d.id() == in.ID {
+			known = true
+		}
+	}
+	if !known {
+		return nil, errors.New("that device isn't in the list any more")
+	}
+	e, has := c.RDP[in.ID]
+	switch in.Action {
+	case "get":
+		if !has {
+			return map[string]any{"set": false}, nil
+		}
+		return map[string]any{"set": true, "rdp": rdpView{e.Host, e.port(), e.User, e.PassBlob != "", e.address()}}, nil
+	case "save":
+		host, err := cleanHost(in.Host)
+		if err != nil {
+			return nil, err
+		}
+		port := 3389
+		if p := strings.TrimSpace(in.Port); p != "" {
+			if port, err = strconv.Atoi(p); err != nil || port < 1 || port > 65535 {
+				return nil, errors.New("the port must be a number from 1 to 65535 (Remote Desktop's own is 3389)")
+			}
+		}
+		user := strings.TrimSpace(in.User)
+		if len(user) > 256 || len(in.Password) > 512 {
+			return nil, errors.New("the user name or password is too long")
+		}
+		if has && e.Host != host {
+			rdpForgetLogin(e.Host) // the old address's entry in Credential Manager
+		}
+		n := RDPEntry{Host: host, Port: port, User: user, PassBlob: e.PassBlob}
+		if in.Password != "" {
+			if n.PassBlob, err = protectRDP(in.Password); err != nil {
+				return nil, err
+			}
+		}
+		if c.RDP == nil {
+			c.RDP = map[string]RDPEntry{}
+		}
+		c.RDP[in.ID] = n
+		if err := saveConfig(c); err != nil {
+			return nil, err
+		}
+		return map[string]any{"set": true, "rdp": rdpView{n.Host, n.port(), n.User, n.PassBlob != "", n.address()}}, nil
+	case "forget":
+		if has {
+			rdpForgetLogin(e.Host)
+			delete(c.RDP, in.ID)
+			if err := saveConfig(c); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]bool{"ok": true}, nil
+	case "connect":
+		if !has {
+			return nil, errors.New("enter this PC's Remote Desktop details first")
+		}
+		pass := ""
+		if e.PassBlob != "" {
+			p, err := unprotectRDP(e.PassBlob)
+			if err != nil {
+				return nil, err
+			}
+			pass = p
+		}
+		if err := rdpConnect(e, pass); err != nil {
+			return nil, err
+		}
+		return map[string]bool{"ok": true}, nil
+	}
+	return nil, errors.New("unknown action")
+}
+
+// pruneRDP drops the settings (and Windows' saved logins) of devices no longer in the list.
+func pruneRDP(c *Config) {
+	keep := map[string]bool{}
+	for _, d := range c.Devices {
+		keep[d.id()] = true
+	}
+	for id, e := range c.RDP {
+		if !keep[id] {
+			rdpForgetLogin(e.Host)
+			delete(c.RDP, id)
+		}
+	}
+}

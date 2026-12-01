@@ -1,4 +1,4 @@
-# Uniwake v1.0
+# Uniwake v1.1
 
 Wake wired PCs on any of your UniFi sites from anywhere: from home to the office and back, with no
 port forwarding and no VPN. Works on **Windows**, **macOS**, **Debian-based Linux** and **Android**
@@ -49,6 +49,26 @@ line). The **(i)** button shows the requirements and limitations. Each device sh
 UniFi uses for it. Use **…** on a row to move it up or down, copy its MAC address or
 remove it.
 
+## Remote Desktop (Windows)
+
+Each device in the Windows app has a **Remote Desktop** button (the screen with an arrow). Enter the
+PC's address (a **Tailscale IP**, a **static IP** or a **DDNS name**), the **port** (3389 unless you
+changed it), the **user name** and the **password**, then **Save**. After that the button connects
+straight away: it opens Windows' own **Remote Desktop Connection** (`mstsc.exe`) and signs in for
+you. To change or remove the details, use **Edit Remote Desktop details…** in the row's **…** menu.
+
+- The password is saved encrypted for your Windows account (DPAPI) and is never shown again. On
+  Connect it is handed to Windows Credential Manager (as `TERMSRV/<address>`, the entry Remote
+  Desktop Connection reads); it never appears on a command line or in a file. **Forget** removes it
+  from both.
+- **Remote Desktop backup** (bottom left) saves the details of all your PCs, passwords included,
+  into one file encrypted with a password you choose (AES-256), and restores them on another PC or
+  Windows account. Restoring matches the PCs by name.
+- The PC needs Remote Desktop switched on (Windows Pro or higher) and a route from where you are:
+  Tailscale on both PCs is the simplest way through CG-NAT; a static IP or DDNS name needs the port
+  forwarded on the router.
+- Wake the PC first and wait until it shows Online.
+
 ## Privacy
 
 - **The API key is encrypted on your device**: DPAPI for your Windows account, the macOS Keychain, the
@@ -58,7 +78,7 @@ remove it.
   when you press **Check for updates** (it asks `api.github.com`). Otherwise the app only connects to
   Ubiquiti: `api.ui.com` for your consoles, devices and wake requests, and `static.ui.com` /
   `image.icon-gen.svc.ui.com` for the device pictures (cached on disk). Your device list and settings stay on your
-  computer. (The window is drawn by Edge or Chrome in a separate profile. Those browsers follow their
+  computer. (On macOS and Linux the window is drawn by Edge or Chrome in a separate profile. Those browsers follow their
   own settings; the app turns off sync, extensions and background mode for that profile.)
 - **The source code is on public GitHub** ([misal1337/uniwake](https://github.com/misal1337/uniwake)),
   and you are free to analyze it yourself or with your own AI agent.
@@ -81,8 +101,10 @@ The **(i)** button in the window lists them. In short:
 
 The version at the bottom right is also a **Check for updates** button. It asks GitHub for the newest
 release only when you press it. On Windows, a newer version can be installed from there: the app
-downloads it, checks it against GitHub's SHA-256 checksum, replaces itself and restarts. On macOS,
-Linux and Android it opens the release page.
+downloads it, checks it against GitHub's SHA-256 checksum, replaces itself and restarts. On
+Android it downloads and checks the new APK the same way and Android installs it: the first time,
+Android asks you to allow Uniwake to install apps (only for its own updates). On macOS and Linux
+it opens the release page.
 
 ## Command line
 
@@ -107,24 +129,30 @@ Download from the [Releases page](https://github.com/misal1337/uniwake/releases/
 | System | File | How |
 |---|---|---|
 | Windows 10/11 x64 | `Uniwake.exe` | Run it; nothing to install. |
-| macOS 11+ (Apple silicon and Intel) | `Uniwake-1.0-macOS.zip` | Unzip and move **Uniwake** to Applications. It isn't notarised yet: the first time, right-click it and choose **Open**, or run `xattr -dr com.apple.quarantine "/Applications/Uniwake.app"`. |
-| Debian, Ubuntu, Linux Mint, Pop!_OS, elementary, Zorin, Kali, MX, Raspberry Pi OS (64-bit) … | `uniwake_1.0_amd64.deb` or `_arm64.deb` | `sudo apt install ./uniwake_1.0_amd64.deb` |
-| Any other Linux | `uniwake-1.0-linux-amd64.tar.gz` / `arm64` | Unpack and run `uniwake`. |
-| Android 12+ phones, tablets and Android TV (ARM 32/64-bit) | `Uniwake-1.0-android.apk` | Open the file on the device and allow installing from that app when Android asks. On a TV, copy it over with a file manager app or `adb install`. |
+| macOS 11+ (Apple silicon and Intel) | `Uniwake-1.1-macOS.zip` | Unzip and move **Uniwake** to Applications. It isn't notarised yet: the first time, right-click it and choose **Open**, or run `xattr -dr com.apple.quarantine "/Applications/Uniwake.app"`. |
+| Debian, Ubuntu, Linux Mint, Pop!_OS, elementary, Zorin, Kali, MX, Raspberry Pi OS (64-bit) … | `uniwake_1.1_amd64.deb` or `_arm64.deb` | `sudo apt install ./uniwake_1.1_amd64.deb` |
+| Any other Linux | `uniwake-1.1-linux-amd64.tar.gz` / `arm64` | Unpack and run `uniwake`. |
+| Android 12+ phones, tablets and Android TV (ARM 32/64-bit) | `Uniwake-1.1-android.apk` | Open the file on the device and allow installing from that app when Android asks. On a TV, copy it over with a file manager app or `adb install`. |
 
 The Linux, macOS and Android programs are static Go binaries, so they don't depend on the system's
 library versions.
 
 ## The window
 
-The window is the app's own page, drawn to match each system: Windows 11 (WinUI), macOS (AppKit) or
-GNOME (libadwaita), in light or dark mode, with the Windows accent colour. It opens as a separate app
-window in Edge, Chrome, Chromium, Brave or Vivaldi, whichever is installed, using its own profile.
-Without one of those it opens in your default browser. The page is served on 127.0.0.1 only, behind
-a random token, and it never sees the API key. Closing the window quits the app.
+On **Windows** the window is native: drawn by the app itself with Direct2D and DirectWrite in the
+Windows 11 style, over an **Acrylic** (default), **Mica** or **Solid** background, in light or dark
+mode with your accent colour. Text is drawn the way Windows 11's own apps draw it, so it is equally
+sharp on all three backgrounds. Snap layouts show on the Maximise button.
+
+On **macOS and Linux** the window is the app's own page, drawn to match the system: macOS (AppKit)
+or GNOME (libadwaita), in light or dark mode. It opens as a separate app window in Edge, Chrome,
+Chromium, Brave or Vivaldi, whichever is installed, using its own profile. Without one of those it
+opens in your default browser. The page is served on 127.0.0.1 only, behind a random token, and it
+never sees the API key. Closing the window quits the app.
 
 On Android the same page fills the screen in Material 3 style, with your Material You colour, and
-works with a TV remote's arrow keys. The back button closes dialogs, then the app.
+works with a TV remote's arrow keys. On a TV, press OK on a text field to type in it. The back
+button closes dialogs, then the app.
 
 ## Building
 

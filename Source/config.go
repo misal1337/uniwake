@@ -15,14 +15,15 @@ import (
 )
 
 type Config struct {
-	KeyExpires string   `json:"keyExpires,omitempty"` // YYYY-MM-DD, typed by the user (the API can't tell us)
-	KeySavedAt string   `json:"keySavedAt,omitempty"` // RFC 3339
-	KeyHint    string   `json:"keyHint,omitempty"`    // last four characters
-	KeyStore   string   `json:"keyStore,omitempty"`   // where the key went: dpapi, keychain, secret-service, file
-	KeyBlob    string   `json:"keyBlob,omitempty"`    // Windows: the DPAPI-protected key, base64
-	Devices    []Device `json:"devices,omitempty"`    // what the user chose to show, in their order
-	Theme      string   `json:"theme,omitempty"`      // "" (follow the system), "light", "dark"
-	Backdrop   string   `json:"backdrop,omitempty"`   // Windows: "" (Mica), "acrylic", "none"
+	KeyExpires string              `json:"keyExpires,omitempty"` // YYYY-MM-DD, typed by the user (the API can't tell us)
+	KeySavedAt string              `json:"keySavedAt,omitempty"` // RFC 3339
+	KeyHint    string              `json:"keyHint,omitempty"`    // last four characters
+	KeyStore   string              `json:"keyStore,omitempty"`   // where the key went: dpapi, keychain, secret-service, file
+	KeyBlob    string              `json:"keyBlob,omitempty"`    // Windows: the DPAPI-protected key, base64
+	Devices    []Device            `json:"devices,omitempty"`    // what the user chose to show, in their order
+	Theme      string              `json:"theme,omitempty"`      // "" (follow the system), "light", "dark"
+	Backdrop   string              `json:"backdrop,omitempty"`   // Windows: "" (Acrylic, the default), "mica", "acrylic", "none" (Solid)
+	RDP        map[string]RDPEntry `json:"rdp,omitempty"`        // Windows: Remote Desktop settings by device id
 }
 
 // Device is one client the user added to the main window. Name and the console's name are kept from

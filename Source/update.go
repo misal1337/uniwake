@@ -2,8 +2,8 @@ package main
 
 // Updates from the app's GitHub releases, only when the user presses the button: nothing is checked
 // in the background. On Windows a newer release's exe is downloaded, checked against the SHA-256
-// digest GitHub publishes for it, swapped in for the running exe, and started; elsewhere the release
-// page opens.
+// digest GitHub publishes for it, swapped in for the running exe, and started. On Android the APK is
+// downloaded and checked the same way and installed by Android. Elsewhere the release page opens.
 
 import (
 	"context"
@@ -30,12 +30,7 @@ type release struct {
 	Name    string `json:"name"`
 	Body    string `json:"body"`
 	HTMLURL string `json:"html_url"`
-	Assets  []struct {
-		Name   string `json:"name"`
-		URL    string `json:"url"` // the API address: with Accept octet-stream it serves the current file
-		Size   int64  `json:"size"`
-		Digest string `json:"digest"` // "sha256:…"
-	} `json:"assets"`
+	Assets  []releaseAsset `json:"assets"` // URL is the API address: with Accept octet-stream it serves the current file; Digest is "sha256:…"
 }
 
 func latestRelease(ctx context.Context) (*release, error) {
@@ -120,58 +115,105 @@ func checkUpdate(ctx context.Context) (*UpdateInfo, *release, error) {
 	if r.HTMLURL != "" {
 		info.Page = r.HTMLURL
 	}
-	info.CanInstall = runtime.GOOS == "windows" && exeAsset(r) >= 0
+	info.CanInstall = installAsset(r) >= 0
 	return info, r, nil
 }
 
-func exeAsset(r *release) int {
+// installAsset is the release file this copy can install itself from: the exe on Windows, the APK
+// in the Android app; -1 elsewhere.
+func installAsset(r *release) int {
+	ext := ""
+	switch {
+	case androidApp:
+		ext = ".apk"
+	case runtime.GOOS == "windows":
+		ext = ".exe"
+	default:
+		return -1
+	}
 	for i, a := range r.Assets {
-		if strings.HasSuffix(strings.ToLower(a.Name), ".exe") {
+		if strings.HasSuffix(strings.ToLower(a.Name), ext) {
 			return i
 		}
 	}
 	return -1
 }
 
-// installUpdate downloads the release's exe, checks its digest, puts it in place of the running exe
-// (which Windows allows to be renamed, not overwritten) and starts it. The caller then quits.
-func installUpdate(ctx context.Context, r *release) error {
-	i := exeAsset(r)
-	if i < 0 {
-		return errors.New("this release has no Windows program to install")
-	}
-	a := r.Assets[i]
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	self, _ = filepath.EvalSymlinks(self)
+// download saves a release asset to path, checking its size and GitHub's SHA-256 digest. The
+// file is removed if anything is wrong.
+func download(ctx context.Context, a releaseAsset, path string) error {
 	req, _ := http.NewRequestWithContext(ctx, "GET", a.URL, nil)
 	req.Header.Set("Accept", "application/octet-stream") // the asset API: never a stale cached copy
 	req.Header.Set("User-Agent", "Uniwake/"+appVersion)
 	resp, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
 	if err != nil {
-		return errors.New("the download failed: check this computer's internet connection")
+		return errors.New("the download failed: check the internet connection")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("the download failed (HTTP %d)", resp.StatusCode)
 	}
-	newPath, oldPath := self+".new", self+".old"
-	f, err := os.Create(newPath)
+	f, err := os.Create(path)
 	if err != nil {
-		return errors.New("can't write next to the program (is it in a protected folder?): download it from the release page instead")
+		return errCantWrite
 	}
 	h := sha256.New()
 	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, 200<<20))
 	f.Close()
 	if err != nil || (a.Size > 0 && n != a.Size) {
-		os.Remove(newPath)
+		os.Remove(path)
 		return errors.New("the download was incomplete: try again")
 	}
 	if want, ok := strings.CutPrefix(a.Digest, "sha256:"); ok && !strings.EqualFold(want, hex.EncodeToString(h.Sum(nil))) {
-		os.Remove(newPath)
+		os.Remove(path)
 		return errors.New("the downloaded file doesn't match GitHub's checksum, so it wasn't installed")
+	}
+	return nil
+}
+
+var errCantWrite = errors.New("can't save the download")
+
+type releaseAsset struct {
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+	Size   int64  `json:"size"`
+	Digest string `json:"digest"`
+}
+
+// installUpdate downloads the release's file and installs it. Windows: the exe is put in place of
+// the running exe (which Windows allows to be renamed, not overwritten) and started; the caller
+// then quits. Android: the checked APK is handed to the activity, which asks Android to install it
+// (the first time, Android asks the user to let Uniwake install apps).
+func installUpdate(ctx context.Context, r *release) error {
+	i := installAsset(r)
+	if i < 0 {
+		return errors.New("this release has nothing this device can install")
+	}
+	a := r.Assets[i]
+	if androidApp {
+		dir := filepath.Join(cacheDir(), "update")
+		os.RemoveAll(dir) // an earlier download
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return errCantWrite
+		}
+		apk := filepath.Join(dir, "Uniwake.apk")
+		if err := download(ctx, a, apk); err != nil {
+			return err
+		}
+		say("install", apk)
+		return nil
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	self, _ = filepath.EvalSymlinks(self)
+	newPath, oldPath := self+".new", self+".old"
+	if err := download(ctx, a, newPath); err != nil {
+		if err == errCantWrite {
+			return errors.New("can't write next to the program (is it in a protected folder?): download it from the release page instead")
+		}
+		return err
 	}
 	os.Remove(oldPath)
 	if err := os.Rename(self, oldPath); err != nil {

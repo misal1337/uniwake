@@ -32,6 +32,12 @@ function platform() {
   return "linux";
 }
 document.documentElement.dataset.os = platform();
+// Android TV: a remote, no touch. (#tv=1 in the address forces it, for previews.)
+const onTv = platform() === "android" && (/[#&]tv=1/.test(location.hash) || !!(window.UniwakeAndroid && UniwakeAndroid.isTv()));
+if (platform() === "android") { // the key is often typed by hand (with a TV remote too): show it
+  $("keyInput").type = "text";
+  $("keyInput").placeholder = onTv ? "Press OK to type the key" : "Paste or type the key";
+}
 
 // Theme and backdrop: the saved choice, else the system's light/dark.
 function applyLook() {
@@ -123,6 +129,7 @@ function render() {
   applyLook();
   applyAccent();
   $("ver").textContent = "v" + state.version;
+  $("bakBtn").hidden = !state.rdp;
 
   // The key's line under the title.
   const k = state.key, chip = $("keyChip");
@@ -172,19 +179,46 @@ function render() {
   let html = "";
   for (const [name, devs] of groups) {
     const c = devs[0].consoleConnected;
-    html += `<section class="group"><div class="ghead">${esc(name)}${c === false ? ` <span class="muted">offline in Site Manager</span>` : ""}</div><div class="cards">`;
+    html += `<section class="group"><div class="ghead">${esc(name)}${c === false ? ` <span class="muted">offline in Site Manager</span>` : ""}</div>${limitNote(devs[0].console)}<div class="cards">`;
     for (const d of devs) html += deviceRow(d);
     html += `</div></section>`;
   }
   setHTML(list, html);
 }
 
+// A note for a console that needs one: UniFi allows 100 requests a minute per console, counted for
+// everything using the account's keys. Consoles well under it get no note.
+function limitNote(con) {
+  const n = state.limits && state.limits[con];
+  if (!n) return "";
+  const max = state.consoleLimit || 100;
+  let msg;
+  if (n.limited) {
+    msg = `UniFi is limiting requests to this console (${max} a minute). Uniwake has paused and slowed its checks. Other devices, apps or scripts using the same account's API keys count towards the same limit.`;
+  } else {
+    msg = `This console has ${n.sites} sites with devices in your list, so each is checked every ${n.every} s instead of every 30 s. That keeps Uniwake under UniFi's limit of ${max} requests a minute per console. Online states may take a little longer to update.`;
+  }
+  return `<div class="limitnote${n.limited ? " bad" : ""}">${esc(msg)}</div>`;
+}
+
 // Only touch the DOM when something changed, so hover and focus survive the 3-second refresh.
 const lastHTML = new WeakMap();
+// When the list does change, the focused button is found again in the new rows (by the device and
+// the button's job), so a TV remote or keyboard user keeps their place.
 function setHTML(el, html) {
   if (lastHTML.get(el) === html) return;
   lastHTML.set(el, html);
+  const a = document.activeElement;
+  const had = a && a !== document.body && el.contains(a);
+  const row = had ? a.closest("[data-id]") : null;
+  const id = row ? row.dataset.id : null, act = had ? a.dataset.act : null;
   el.innerHTML = html;
+  if (!had) return;
+  const newRow = id == null ? null : [...el.querySelectorAll("[data-id]")].find((r) => r.dataset.id === id);
+  const scope = newRow || el;
+  const t = [act && scope.querySelector(`[data-act="${act}"]`), scope.querySelector(`[data-act="more"]`), scope.querySelector("button")]
+    .find((b) => b && !b.disabled);
+  if (t) t.focus({ preventScroll: true });
 }
 
 function deviceRow(d) {
@@ -204,6 +238,9 @@ function deviceRow(d) {
   return `<div class="dev" data-id="${esc(d.id)}">
     ${iconHTML(d.img, dot)}
     <div class="dinfo"><div class="dname">${esc(d.name || d.mac)}</div><div class="dsub">${sub}</div></div>
+    ${state.rdp ? `<button class="btn subtle icon rdpbtn${d.rdp ? " set" : ""}" type="button" data-act="rdp" ${rdpBusy.has(d.id) ? "disabled" : ""} title="${d.rdp ? "Connect with Remote Desktop to " + esc(d.rdp) : "Set up Remote Desktop"}" aria-label="Remote Desktop">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2h11A1.5 1.5 0 0 1 15 3.5v7a1.5 1.5 0 0 1-1.5 1.5H10v1.3h1.4a.6.6 0 1 1 0 1.2H4.6a.6.6 0 1 1 0-1.2H6V12H2.5A1.5 1.5 0 0 1 1 10.5v-7A1.5 1.5 0 0 1 2.5 2Zm0 1.2a.3.3 0 0 0-.3.3v7c0 .17.13.3.3.3h11a.3.3 0 0 0 .3-.3v-7a.3.3 0 0 0-.3-.3h-11ZM7.2 12v1.3h1.6V12H7.2Zm1.38-7.42 2.25 2a.6.6 0 0 1 0 .9l-2.25 2a.6.6 0 1 1-.8-.9l1.07-.95H5.1a.6.6 0 0 1 0-1.2h3.55l-1.07-.95a.6.6 0 1 1 .8-.9Z"/></svg>
+    </button>` : ""}
     <button class="btn ${d.online ? "" : "accent"} wakebtn" type="button" data-act="wake" ${canWake ? "" : "disabled"} title="${d.online ? "It's already online; send another wake request anyway" : "Send a Wake-on-LAN request through the site's gateway"}">${label}</button>
     <button class="btn subtle icon" type="button" data-act="more" title="More" aria-label="More">
       <svg viewBox="0 0 16 16"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg>
@@ -267,6 +304,7 @@ function openMenu(btn, id) {
   m.innerHTML = `
     ${i > 0 ? `<button data-m="up">Move up</button>` : ""}
     ${i < state.devices.length - 1 ? `<button data-m="down">Move down</button>` : ""}
+    ${state.rdp ? `<button data-m="rdp">${d.rdp ? "Edit Remote Desktop details…" : "Set up Remote Desktop…"}</button>` : ""}
     <button data-m="copy">Copy MAC address</button>
     <hr><button data-m="remove" class="danger">Remove from this list</button>`;
   m.hidden = false;
@@ -281,6 +319,7 @@ function openMenu(btn, id) {
     const list = state.devices.slice();
     if (a === "up") { [list[i - 1], list[i]] = [list[i], list[i - 1]]; await saveDevices(list); }
     else if (a === "down") { [list[i + 1], list[i]] = [list[i], list[i + 1]]; await saveDevices(list); }
+    else if (a === "rdp") openRDP(id);
     else if (a === "remove") { list.splice(i, 1); await saveDevices(list); toast(d.name + " removed. Add it back with Add devices."); }
     else if (a === "copy") {
       if (window.UniwakeAndroid) UniwakeAndroid.copy(d.mac); else navigator.clipboard?.writeText(d.mac);
@@ -308,7 +347,13 @@ async function openAdd() {
     $("addBody").innerHTML = `<div class="anote bad">${esc(e.message)}</div>`;
     if (e.unauthorized) load();
   }
-  $("addSearch").focus();
+  if (!onTv) { $("addSearch").focus(); return; }
+  // TV: start on the first device, unless the user already moved somewhere while the list loaded.
+  const a = document.activeElement;
+  if (!a || a === document.body || a === $("addSearch") || !$("addDlg").contains(a)) {
+    const first = $("addBody").querySelector("input[type=checkbox]") || $("addCancel");
+    first.focus();
+  }
 }
 
 function renderAdd() {
@@ -380,7 +425,7 @@ function openKey() {
     const when = k.daysLeft == null ? "no expiry date set" : k.daysLeft < 0 ? "expired on " + fmtDate(k.expires) : "expires on " + fmtDate(k.expires) + " (" + (k.daysLeft === 0 ? "today" : "in " + k.daysLeft + (k.daysLeft === 1 ? " day" : " days")) + ")";
     $("keyNow").innerHTML = `Current key <b class="mono">…${esc(k.hint)}</b>, ${esc(when)}.<br><span class="muted small">Stored in: ${esc(k.store)}</span>`;
   }
-  $("keyWhere").textContent = { windows: "encrypted for your Windows account", darwin: "in your macOS Keychain", linux: "in your keyring" }[platform()];
+  $("keyWhere").textContent = { windows: "encrypted for your Windows account", darwin: "in your macOS Keychain", linux: "in your keyring", android: "encrypted with this device's Android Keystore" }[platform()];
   $("keyDateOnly").hidden = !k.set;
   $("keySave").textContent = k.set ? "Save new key" : "Save key";
   $("keyDlg").hidden = false;
@@ -442,7 +487,9 @@ async function checkUpdates() {
     $("updPage").hidden = false;
   } else {
     $("updText").textContent = "Version " + upd.latest + " is available (you have " + upd.current + ")." +
-      (upd.canInstall ? " Install it now: the app restarts in the new version." : " Download it from the release page.");
+      (!upd.canInstall ? " Download it from the release page."
+        : platform() === "android" ? " Install it now: the first time, Android asks you to allow Uniwake to install apps (only for its own updates). Uniwake closes while it updates; open it again afterwards."
+        : " Install it now: the app restarts in the new version.");
     if (upd.notes) { $("updNotes").textContent = upd.notes; $("updNotes").hidden = false; }
     $("updInstall").hidden = !upd.canInstall;
     $("updPage").hidden = false;
@@ -459,9 +506,29 @@ $("updInstall").onclick = async () => {
   b.textContent = "Downloading…";
   try {
     await api("update", { action: "install" });
-    $("updText").textContent = "Installed. Restarting in version " + upd.latest + "…";
+    $("updText").textContent = platform() === "android"
+      ? "Downloaded and checked. Handing version " + upd.latest + " to Android…"
+      : "Installed. Restarting in version " + upd.latest + "…";
   } catch (e) {
     $("updErr").textContent = e.message;
+    $("updErr").hidden = false;
+    b.disabled = false;
+    b.textContent = "Install update";
+  }
+};
+
+// Android: the activity reports how the install is going.
+window.__updStatus = (status, msg) => {
+  const b = $("updInstall");
+  $("updDlg").hidden = false;
+  if (status === "permission") {
+    $("updText").textContent = "Android needs your permission for Uniwake to install apps (only asked once). Turn it on, then press Back to return here.";
+  } else if (status === "installing") {
+    $("updText").textContent = "Android is installing version " + (upd ? upd.latest : "") + ". If it asks, confirm the update. Uniwake closes when it's done: open it again.";
+  } else if (status === "done") {
+    $("updText").textContent = "Updated. Open Uniwake again to use the new version.";
+  } else {
+    $("updErr").textContent = msg;
     $("updErr").hidden = false;
     b.disabled = false;
     b.textContent = "Install update";
@@ -489,8 +556,143 @@ document.addEventListener("click", (ev) => {
     case "more": $("menu").hidden ? openMenu(btn, id) : closeMenu(); break;
     case "add": openAdd(); break;
     case "key": openKey(); break;
+    case "rdp": { const d = state.devices.find((x) => x.id === id); d && d.rdp ? rdpConnect(d) : openRDP(id); break; }
   }
 });
+
+// ---------- Remote Desktop (Windows app) ----------
+// The monitor button connects straight away once a PC has its details; the details are set up and
+// changed from the … menu (or the monitor button, the first time).
+let rdpId = null, rdpData = null;
+const rdpBusy = new Set();
+function rdpErr(m) { $("rdpErr").textContent = m || ""; $("rdpErr").hidden = !m; }
+async function openRDP(id) {
+  rdpId = id;
+  rdpData = null;
+  const d = state.devices.find((x) => x.id === id);
+  $("rdpSub").textContent = d ? d.name : "";
+  rdpErr("");
+  $("rdpEdit").hidden = true;
+  for (const b of ["rdpForget", "rdpSave"]) $(b).hidden = true;
+  $("rdpDlg").hidden = false;
+  try {
+    const r = await api("rdp", { action: "get", id });
+    rdpData = r.set ? r.rdp : null;
+    rdpShowEdit();
+  } catch (e) { rdpErr(e.message); }
+}
+function rdpShowEdit() {
+  $("rdpEdit").hidden = false;
+  $("rdpHost").value = rdpData ? rdpData.host : "";
+  $("rdpPort").value = rdpData && rdpData.port !== 3389 ? rdpData.port : "";
+  $("rdpUser").value = rdpData ? rdpData.user : "";
+  $("rdpPass").value = "";
+  $("rdpPass").placeholder = rdpData && rdpData.hasPassword ? "Saved: leave empty to keep it" : "";
+  $("rdpForget").hidden = !rdpData;
+  $("rdpSave").hidden = false;
+  $("rdpHost").focus();
+}
+async function rdpConnect(d) {
+  rdpBusy.add(d.id);
+  render();
+  try {
+    await api("rdp", { action: "connect", id: d.id });
+    toast("Opening Remote Desktop to " + d.rdp + "…" + (d.known && !d.online ? " UniFi sees this PC as offline: wake it first if it doesn't connect." : ""));
+  } catch (e) { toast(e.message, true); }
+  rdpBusy.delete(d.id);
+  render();
+}
+$("rdpForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  if ($("rdpEdit").hidden) return;
+  rdpErr("");
+  $("rdpSave").disabled = true;
+  try {
+    const r = await api("rdp", { action: "save", id: rdpId, host: $("rdpHost").value, port: $("rdpPort").value, user: $("rdpUser").value, password: $("rdpPass").value });
+    $("rdpPass").value = "";
+    $("rdpDlg").hidden = true;
+    toast("Saved. Click the monitor button to connect to " + r.rdp.address + ".");
+    load();
+  } catch (e) { rdpErr(e.message); }
+  $("rdpSave").disabled = false;
+};
+$("rdpCancel").onclick = () => ($("rdpDlg").hidden = true);
+
+// ---------- Remote Desktop backup (Windows app): Windows' own file dialog comes from the app ----------
+let bakMode = "save";
+function bakCount() { return state.devices.filter((d) => d.rdp).length; }
+function bakMsg(el, m) { $(el).textContent = m || ""; $(el).hidden = !m; }
+function bakShow(mode) {
+  bakMode = mode;
+  for (const b of $("bakSeg").children) b.setAttribute("aria-pressed", String(b.dataset.v === mode));
+  const n = bakCount();
+  const save = mode === "save";
+  $("bakHelp").innerHTML = save
+    ? (n ? `Saves the Remote Desktop details of the ${n} ${n === 1 ? "PC" : "PCs"} in your list that ${n === 1 ? "has" : "have"} them, passwords included, into one file encrypted with a password you choose (AES-256). Use it to move them to another PC or Windows account.`
+      : "No PC in your list has Remote Desktop details yet. Set them up from a PC's … menu first.")
+    : "Each PC in your list gets the details saved under the <b>same PC name</b>, replacing what it has now. Details of PCs whose names aren't in your list are left out.";
+  $("bakPassLbl").textContent = save ? "Password for the backup (at least 8 characters)" : "Backup password";
+  $("bakPass2Box").hidden = !save;
+  $("bakPass").value = $("bakPass2").value = "";
+  $("bakGo").textContent = save ? "Save backup…" : "Choose backup…";
+  $("bakGo").disabled = save && !n;
+  bakMsg("bakErr");
+  bakMsg("bakResult");
+  $("bakPass").focus();
+}
+$("bakBtn").onclick = () => { $("bakDlg").hidden = false; bakShow("save"); };
+$("bakClose").onclick = () => ($("bakDlg").hidden = true);
+$("bakSeg").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-v]");
+  if (b && b.dataset.v !== bakMode && !$("bakGo").dataset.busy) bakShow(b.dataset.v);
+});
+$("bakForm").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const go = $("bakGo");
+  if (go.dataset.busy) return;
+  bakMsg("bakErr");
+  bakMsg("bakResult");
+  const pass = $("bakPass").value;
+  if (bakMode === "save") {
+    if ([...pass].length < 8) { bakMsg("bakErr", "Choose a password of at least 8 characters."); return; }
+    if (pass !== $("bakPass2").value) { bakMsg("bakErr", "The two passwords don't match."); return; }
+  } else if (!pass) { bakMsg("bakErr", "Enter the password the backup was saved with."); return; }
+  go.dataset.busy = "1";
+  go.disabled = true;
+  try {
+    const r = await api("rdpbackup", { action: bakMode, password: pass });
+    if (!r.cancelled) {
+      $("bakPass").value = $("bakPass2").value = "";
+      if (bakMode === "save") {
+        bakMsg("bakResult", `Saved ${r.count} ${r.count === 1 ? "PC" : "PCs"} to ${r.file}. Keep the password somewhere safe: the file can't be opened without it.`);
+      } else {
+        let m = r.restored.length ? "Restored: " + r.restored.join(", ") + "." : "No PC in your list has a name that's in this backup, so nothing was restored.";
+        if (r.dropped.length) m += " Left out (not in your list): " + r.dropped.join(", ") + ".";
+        bakMsg("bakResult", m);
+        load();
+      }
+    }
+  } catch (e) { bakMsg("bakErr", e.message); }
+  delete go.dataset.busy;
+  go.disabled = false;
+};
+$("rdpForget").onclick = async () => {
+  const b = $("rdpForget");
+  if (b.dataset.armed !== "1") { // a second click confirms
+    b.dataset.armed = "1";
+    b.textContent = "Click again to forget";
+    setTimeout(() => { b.dataset.armed = ""; b.textContent = "Forget"; }, 4000);
+    return;
+  }
+  b.dataset.armed = "";
+  b.textContent = "Forget";
+  try {
+    await api("rdp", { action: "forget", id: rdpId });
+    $("rdpDlg").hidden = true;
+    toast("Remote Desktop details removed.");
+    load();
+  } catch (e) { rdpErr(e.message); }
+};
 $("addBtn").onclick = openAdd;
 $("lookBtn").onclick = openLook;
 $("lookClose").onclick = () => ($("lookDlg").hidden = true);
@@ -547,7 +749,7 @@ $("keyForget").onclick = async () => {
 // Closes the menu or the top dialog; false when nothing was open. Escape, and Back on Android.
 function closeTop() {
   if (!$("menu").hidden) { closeMenu(); return true; }
-  for (const id of ["infoDlg", "lookDlg", "updDlg", "keyDlg", "addDlg"]) {
+  for (const id of ["infoDlg", "lookDlg", "updDlg", "rdpDlg", "bakDlg", "keyDlg", "addDlg"]) {
     if (!$(id).hidden) { $(id).hidden = true; return true; }
   }
   return false;
@@ -568,30 +770,89 @@ if (platform() === "android") {
       return r.width > 0 && r.height > 0;
     });
   };
+  const isEnter = (ev) => ev.key === "Enter" || ev.keyCode === 13 || ev.keyCode === 23;
+  const isText = (t) => t && t.tagName === "INPUT" && !/checkbox|radio|button|submit|date/.test(t.type);
+  // A row of Add devices is one stop for the remote: its tick box (the label around it shows the
+  // focus). Scroll the whole row into view, not just the small box.
+  const show = (el) => (el.closest(".arow, .dev") || el).scrollIntoView({ block: "nearest" });
+
+  // On a TV the on-screen keyboard opens whenever a text field gets the focus, and then takes the
+  // D-pad for itself, so passing over the search box or the key box trapped the remote. Fields stay
+  // keyboard-less (inputmode none) until the user presses OK on one.
+  if (onTv) {
+    for (const i of document.querySelectorAll("input")) if (isText(i)) i.setAttribute("inputmode", "none");
+    document.addEventListener("focusout", (ev) => { if (isText(ev.target)) ev.target.setAttribute("inputmode", "none"); });
+  }
+  const typeIn = (t) => {
+    t.blur();
+    t.setAttribute("inputmode", "text");
+    t.focus();
+    if (window.UniwakeAndroid && UniwakeAndroid.showKeyboard) UniwakeAndroid.showKeyboard();
+  };
+
+  // OK on a tick box toggles it once. The box's own Enter handling is blocked at every stage, and a
+  // real click that some remotes send as well within half a second is dropped, so it can't toggle
+  // twice (which looked like the press did nothing).
+  let keyToggled = { el: null, at: 0 };
+  for (const type of ["keypress", "keyup"]) {
+    document.addEventListener(type, (ev) => { if (isEnter(ev) && ev.target.type === "checkbox") ev.preventDefault(); }, true);
+  }
+  document.addEventListener("click", (ev) => {
+    if (!ev.isTrusted || Date.now() - keyToggled.at > 500) return;
+    const box = ev.target.type === "checkbox" ? ev.target : ev.target.closest("label")?.querySelector("input[type=checkbox]");
+    if (box && box === keyToggled.el) { ev.preventDefault(); ev.stopPropagation(); }
+  }, true);
+
   document.addEventListener("keydown", (ev) => {
     const dirs = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
     const t = ev.target;
-    if (ev.key === "Enter" && t.type === "checkbox") { ev.preventDefault(); t.click(); return; }
+    if (isEnter(ev) && t.type === "checkbox") {
+      ev.preventDefault();
+      if (!ev.repeat) { keyToggled = { el: t, at: Date.now() }; t.click(); }
+      return;
+    }
+    if (isEnter(ev) && onTv && isText(t) && t.getAttribute("inputmode") === "none") { ev.preventDefault(); typeIn(t); return; }
+    if (isEnter(ev) && t.type === "date" && t.showPicker) { ev.preventDefault(); try { t.showPicker(); } catch (e) { /* not allowed here */ } return; }
     const d = dirs[ev.key];
     if (!d) return;
-    const typing = t.tagName === "INPUT" && !/checkbox|radio|button|submit/.test(t.type);
+    const typing = isText(t) && !(onTv && t.getAttribute("inputmode") === "none");
     if (typing && d[0] !== 0) return; // left/right move the caret
     const list = focusables();
     if (!list.length) return;
     ev.preventDefault();
-    if (!list.includes(t)) { list[0].focus(); list[0].scrollIntoView({ block: "nearest" }); return; }
+    if (!list.includes(t)) { list[0].focus(); show(list[0]); return; }
     const a = t.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
-    let best = null, bestScore = Infinity;
-    for (const el of list) {
-      if (el === t) continue;
-      const b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
-      const along = (bx - ax) * d[0] + (by - ay) * d[1];   // distance in the key's direction
-      const across = Math.abs((bx - ax) * d[1]) + Math.abs((by - ay) * d[0]);
-      if (along <= 1) continue;
-      const score = along + across * 2.5;
-      if (score < bestScore) { bestScore = score; best = el; }
+    let best = null;
+    if (d[1]) {
+      // Up/down go to the nearest line of controls past this one's edge (so the next row is never
+      // skipped, also from the right-hand column of the TV's two-column grid), then to the control
+      // on that line closest across.
+      const c = [];
+      for (const el of list) {
+        if (el === t) continue;
+        const b = el.getBoundingClientRect();
+        const gap = d[1] > 0 ? b.top - a.bottom : a.top - b.bottom;
+        if (gap < -2) continue;
+        c.push({ el, gap, across: Math.abs(b.left + b.width / 2 - ax) });
+      }
+      const near = Math.min(...c.map((x) => x.gap));
+      let line = c.filter((x) => x.gap <= near + 16);
+      const same = t.dataset.act && line.filter((x) => x.el.dataset.act === t.dataset.act); // Wake → Wake
+      if (same && same.length) line = same;
+      for (const x of line) if (!best || x.across < best.across) best = x;
+      best = best && best.el;
+    } else {
+      let bestScore = Infinity;
+      for (const el of list) {
+        if (el === t) continue;
+        const b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
+        const along = (bx - ax) * d[0];
+        if (along <= 1) continue;
+        const score = along + Math.abs(by - ay) * 2.5;
+        if (score < bestScore) { bestScore = score; best = el; }
+      }
     }
-    if (best) { best.focus(); best.scrollIntoView({ block: "nearest" }); }
+    if (best) { best.focus({ preventScroll: true }); show(best); }
   });
   // A dialog that opens takes the focus, so the remote works in it at once.
   const mo = new MutationObserver(() => {
@@ -613,9 +874,12 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) load
 addEventListener("pagehide", () => navigator.sendBeacon("api/bye"));
 api("ping", {}).catch(() => {});
 load().then(() => {
+  // The Windows window starts hidden; show it once this first state has been painted (two frames).
+  if (state && state.native) requestAnimationFrame(() => requestAnimationFrame(() => windowOp("ready")));
   if (state && !state.key.set) openKey();
   else if (/[#&]open=key/.test(location.hash)) openKey();   // for previews
   else if (/[#&]open=add/.test(location.hash)) openAdd();
   else if (/[#&]open=info/.test(location.hash)) $("infoDlg").hidden = false;
   else if (/[#&]open=look/.test(location.hash)) openLook();
+  else if (/[#&]open=rdp/.test(location.hash) && state && state.devices.length) openRDP(state.devices[0].id);
 });

@@ -5,12 +5,14 @@ package com.github.misal1337.uniwake;
 // app's native library folder). See Source/android_app.go for the core's side of the handshake.
 
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.app.UiModeManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
@@ -21,6 +23,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -29,6 +32,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -40,6 +44,8 @@ import android.window.OnBackInvokedDispatcher;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetAddress;
@@ -55,6 +61,8 @@ import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
+
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private FrameLayout root;
@@ -109,6 +117,8 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
         }
+        File[] old = new File(getCacheDir(), "update").listFiles(); // an installed or abandoned update
+        if (old != null) for (File f : old) f.delete();
         startCore();
     }
 
@@ -203,6 +213,8 @@ public class MainActivity extends Activity {
                     });
                 } else if (kind.equals("open") && v.startsWith("https://")) {
                     ui.post(() -> openLink(v));
+                } else if (kind.equals("install")) {
+                    ui.post(() -> installUpdate(v));
                 }
             }
         } catch (Exception ignored) {
@@ -290,6 +302,107 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+    // ---- updates ----
+    // The core downloads the release's APK into the cache and checks it against GitHub's SHA-256
+    // digest; this installs it. Android needs the user's permission for Uniwake to install apps:
+    // asked once, then kept. The first update also shows Android's own confirmation (the APK was
+    // installed by another app); after that Uniwake is the installer, so updates need no tap.
+
+    private static final String ACTION_INSTALL_STATUS = "com.github.misal1337.uniwake.INSTALL_STATUS";
+    private String pendingApk;          // waiting for the install permission
+    private boolean askedInstallPermission;
+
+    private void tellPage(String status, String msg) {
+        web.evaluateJavascript("window.__updStatus && window.__updStatus(" + JSONObject.quote(status) + "," + JSONObject.quote(msg) + ")", null);
+    }
+
+    private void installUpdate(String path) {
+        File apk = new File(path);
+        File dir = new File(getCacheDir(), "update");
+        if (!apk.isFile() || !dir.equals(apk.getParentFile())) {
+            tellPage("error", "The downloaded update is missing. Try again.");
+            return;
+        }
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            pendingApk = path;
+            askedInstallPermission = true;
+            tellPage("permission", "");
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
+                } catch (Exception e2) {
+                    askedInstallPermission = false;
+                    tellPage("error", "Open Settings, then Apps → Uniwake (or Security → Unknown sources) and allow it to install apps. Then check for updates again.");
+                }
+            }
+            return;
+        }
+        PackageInstaller pi = getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        sp.setAppPackageName(getPackageName());
+        sp.setSize(apk.length());
+        sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        int id = -1;
+        try {
+            id = pi.createSession(sp);
+            try (PackageInstaller.Session s = pi.openSession(id)) {
+                try (InputStream in = new FileInputStream(apk); OutputStream out = s.openWrite("base.apk", 0, apk.length())) {
+                    byte[] buf = new byte[1 << 16];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    s.fsync(out);
+                }
+                Intent cb = new Intent(this, MainActivity.class).setAction(ACTION_INSTALL_STATUS);
+                PendingIntent p = PendingIntent.getActivity(this, id, cb, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+                s.commit(p.getIntentSender());
+            }
+            tellPage("installing", "");
+        } catch (Exception e) {
+            if (id >= 0) try { pi.abandonSession(id); } catch (Exception ignored) { }
+            tellPage("error", "Android couldn't start the update: " + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!askedInstallPermission) return; // back from the "install unknown apps" setting
+        askedInstallPermission = false;
+        String apk = pendingApk;
+        pendingApk = null;
+        if (apk == null) return;
+        if (getPackageManager().canRequestPackageInstalls()) installUpdate(apk);
+        else tellPage("error", "Uniwake wasn't allowed to install apps, so the update wasn't installed. Android asks for this only to install Uniwake's own updates.");
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (!ACTION_INSTALL_STATUS.equals(intent.getAction())) return;
+        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @SuppressWarnings("deprecation")
+            Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (confirm != null) {
+                try {
+                    startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    return;
+                } catch (Exception ignored) {
+                }
+            }
+            tellPage("error", "Android couldn't show the update's confirmation.");
+        } else if (status == PackageInstaller.STATUS_SUCCESS) {
+            tellPage("done", ""); // Android normally ends this copy before this arrives
+        } else if (status == PackageInstaller.STATUS_FAILURE_ABORTED) {
+            tellPage("error", "The update was cancelled.");
+        } else {
+            String m = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+            tellPage("error", "Android didn't install the update" + (m != null ? ": " + m : "."));
+        }
+    }
+
     // ---- what the page may ask of the app ----
 
     private class Bridge {
@@ -314,5 +427,15 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean systemDark() { return isNight(); }
+
+        // TV: text fields open the on-screen keyboard only when the user presses OK on them (the
+        // keyboard would otherwise take over the D-pad as soon as the focus passes over a field).
+        @JavascriptInterface
+        public void showKeyboard() {
+            ui.postDelayed(() -> {
+                InputMethodManager imm = getSystemService(InputMethodManager.class);
+                if (imm != null) imm.showSoftInput(web, 0);
+            }, 50);
+        }
     }
 }

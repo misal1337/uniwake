@@ -43,7 +43,7 @@
 
 <main id="list" aria-live="polite"></main>
 
-<footer class="foot"><span id="status"></span><button id="updBtn" class="linkbtn" type="button" title="Check GitHub for a newer version"><span id="ver"></span> · <span id="updLabel">Check for updates</span></button></footer>
+<footer class="foot"><button id="bakBtn" class="linkbtn" type="button" hidden title="Back up the Remote Desktop logins to a password-protected file, or restore them">Remote Desktop backup</button><span id="status"></span><button id="updBtn" class="linkbtn" type="button" title="Check GitHub for a newer version"><span id="ver"></span> · <span id="updLabel">Check for updates</span></button></footer>
 
 <!-- Add devices -->
 <div id="addDlg" class="scrim" hidden>
@@ -76,7 +76,7 @@
       </div>
       <p class="help">Sign in at <b>unifi.ui.com</b>, open <b>Settings → API Keys</b> (Site Manager API) and create a key. Its account must be an owner or admin of the consoles. Paste it here; it is checked with UniFi and then stored <span id="keyWhere">securely</span>.</p>
       <label class="lbl" for="keyInput">API key</label>
-      <input id="keyInput" class="field mono" type="password" spellcheck="false" placeholder="Paste the key">
+      <input id="keyInput" class="field mono" type="password" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Paste the key">
       <label class="lbl" for="keyExp">Expires on</label>
       <div class="row">
         <input id="keyExp" class="field" type="date">
@@ -111,10 +111,71 @@
           <button type="button" data-v="mica">Mica</button><button type="button" data-v="acrylic">Acrylic</button><button type="button" data-v="none">Solid</button>
         </div>
       </div>
-      <p class="setnote" id="backdropNote" hidden>Mica tints the window with your desktop wallpaper. Acrylic is a frosted blur of what's behind the window.</p>
+      <p class="setnote" id="backdropNote" hidden>Mica tints the window with your desktop wallpaper. Acrylic is a frosted blur of what's behind the window. Solid has the sharpest text (ClearType), which Windows can't use on see-through backgrounds.</p>
     </div>
     <div class="dfoot"><div class="spacer"></div><button id="lookClose" class="btn accent" type="button">Done</button></div>
   </div>
+</div>
+
+<!-- Remote Desktop (Windows) -->
+<div id="rdpDlg" class="scrim" hidden>
+  <form id="rdpForm" class="dialog" role="dialog" aria-modal="true" aria-labelledby="rdpTitle" autocomplete="off">
+    <div class="dhead">
+      <h2 id="rdpTitle">Remote Desktop</h2>
+      <p class="sub" id="rdpSub"></p>
+    </div>
+    <div class="dbody pad">
+      <div id="rdpEdit" hidden>
+        <p class="help">Opens Windows' own <b>Remote Desktop Connection</b>. The PC needs Remote Desktop switched on (Windows Pro or higher) and a way to reach it from here.</p>
+        <label class="lbl" for="rdpHost">Address: Tailscale IP, static IP or DDNS name</label>
+        <div class="row">
+          <input id="rdpHost" class="field mono" type="text" spellcheck="false" placeholder="100.64.0.10 or pc.example.com">
+          <input id="rdpPort" class="field mono rdpport" type="text" inputmode="numeric" spellcheck="false" placeholder="3389" aria-label="Port" title="Port (Remote Desktop's own is 3389)">
+        </div>
+        <label class="lbl" for="rdpUser">User name</label>
+        <input id="rdpUser" class="field" type="text" spellcheck="false" placeholder="name, PC\name or you@outlook.com">
+        <label class="lbl" for="rdpPass">Password</label>
+        <input id="rdpPass" class="field" type="password" spellcheck="false" autocomplete="new-password">
+        <p class="muted small datenote">The password is saved encrypted for your Windows account (DPAPI) and never shown again. When you connect, it is handed to Windows' Credential Manager for Remote Desktop.</p>
+      </div>
+      <p id="rdpErr" class="err" hidden></p>
+    </div>
+    <div class="dfoot">
+      <button id="rdpForget" class="btn subtle danger" type="button" hidden>Forget</button>
+      <div class="spacer"></div>
+      <button id="rdpCancel" class="btn" type="button">Cancel</button>
+      <button id="rdpSave" class="btn accent" type="submit" hidden>Save</button>
+    </div>
+  </form>
+</div>
+
+<!-- Remote Desktop backup (Windows) -->
+<div id="bakDlg" class="scrim" hidden>
+  <form id="bakForm" class="dialog" role="dialog" aria-modal="true" aria-labelledby="bakTitle" autocomplete="off">
+    <div class="dhead"><h2 id="bakTitle">Remote Desktop backup</h2></div>
+    <div class="dbody pad">
+      <div class="setrow">
+        <div class="lbl2">Back up or restore</div>
+        <div class="seg" id="bakSeg">
+          <button type="button" data-v="save">Back up</button><button type="button" data-v="restore">Restore</button>
+        </div>
+      </div>
+      <p class="help" id="bakHelp"></p>
+      <label class="lbl" for="bakPass" id="bakPassLbl">Password for the backup (at least 8 characters)</label>
+      <input id="bakPass" class="field" type="password" spellcheck="false" autocomplete="new-password">
+      <div id="bakPass2Box">
+        <label class="lbl" for="bakPass2">Confirm password</label>
+        <input id="bakPass2" class="field" type="password" spellcheck="false" autocomplete="new-password">
+      </div>
+      <p id="bakResult" class="help" hidden></p>
+      <p id="bakErr" class="err" hidden></p>
+    </div>
+    <div class="dfoot">
+      <div class="spacer"></div>
+      <button id="bakClose" class="btn" type="button">Close</button>
+      <button id="bakGo" class="btn accent" type="submit">Save backup…</button>
+    </div>
+  </form>
 </div>
 
 <!-- Updates -->

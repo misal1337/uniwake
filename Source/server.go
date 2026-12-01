@@ -52,6 +52,13 @@ type server struct {
 	lastPing time.Time
 	byeAt    time.Time            // when the page last said it was closing
 	waking   map[string]time.Time // device id → when Wake was pressed
+	slowed   map[string]slowInfo  // console → checks stretched to stay under UniFi's limit
+}
+
+// slowInfo is shown on the page for a console whose checks were spaced out (ratelimit.go).
+type slowInfo struct {
+	Sites int `json:"sites"` // watched sites on the console
+	Every int `json:"every"` // seconds between checks of each site
 }
 
 func newToken() string {
@@ -121,6 +128,8 @@ func (s *server) handler() http.Handler {
 	api("discover", s.apiDiscover)
 	api("devices", s.apiDevices)
 	api("wake", s.apiWake)
+	api("rdp", s.apiRDP)
+	api("rdpbackup", s.apiRDPBackup)
 	api("refresh", func(http.ResponseWriter, *http.Request) (any, error) {
 		s.poke(true)
 		return map[string]bool{"ok": true}, nil
@@ -196,7 +205,8 @@ type DeviceView struct {
 	Waking    bool   `json:"waking"`
 	Connected *bool  `json:"consoleConnected,omitempty"`
 	NetVer    string `json:"networkVersion,omitempty"`
-	CanWake   bool   `json:"canWake"` // its console's UniFi Network has the wake action
+	CanWake   bool   `json:"canWake"`       // its console's UniFi Network has the wake action
+	RDP       string `json:"rdp,omitempty"` // Windows: the Remote Desktop address, once set up
 }
 
 func (s *server) apiState(http.ResponseWriter, *http.Request) (any, error) {
@@ -207,6 +217,9 @@ func (s *server) apiState(http.ResponseWriter, *http.Request) (any, error) {
 	views := make([]DeviceView, 0, len(c.Devices))
 	for _, d := range c.Devices {
 		v := DeviceView{Device: d, ID: d.id()}
+		if e, ok := c.RDP[v.ID]; ok {
+			v.RDP = e.address()
+		}
 		if con, ok := s.consoles[d.Console]; ok {
 			v.ConsoleName = con.Name
 			conn := con.Connected
@@ -239,17 +252,38 @@ func (s *server) apiState(http.ResponseWriter, *http.Request) (any, error) {
 		views = append(views, v)
 	}
 	backdrop := c.Backdrop
-	if backdrop == "" || backdrop == "aero" { // aero was an earlier option
+	switch backdrop {
+	case "": // the default: Acrylic
+		backdrop = "acrylic"
+	case "aero": // an earlier option
 		backdrop = "mica"
 	}
 	if !s.native {
 		backdrop = "none" // a browser window paints its own background
 	}
+	// Consoles whose checks were spaced out, or that UniFi recently rate-limited: only these get a
+	// note on the page.
+	type limitNote struct {
+		slowInfo
+		Limited bool `json:"limited"` // UniFi answered 429 in the last 10 minutes
+	}
+	limits := map[string]limitNote{}
+	for con, si := range s.slowed {
+		limits[con] = limitNote{slowInfo: si}
+	}
+	for _, d := range c.Devices {
+		if limiter.recentlyLimited(d.Console) {
+			n := limits[d.Console]
+			n.Limited = true
+			limits[d.Console] = n
+		}
+	}
 	return map[string]any{
-		"version": appVersion, "os": hostOS, "native": s.native,
+		"version": appVersion, "os": hostOS, "rdp": rdpSupported, "native": s.native,
 		"theme": c.Theme, "backdrop": backdrop,
 		"key": c.keyInfo(), "unauthorized": s.authBad, "error": s.lastErr,
 		"devices": views, "accentLight": light, "accentDark": dark,
+		"limits": limits, "consoleLimit": consoleLimit,
 	}, nil
 }
 
@@ -338,6 +372,7 @@ func (s *server) apiDevices(_ http.ResponseWriter, r *http.Request) (any, error)
 	}
 	c := loadConfig()
 	c.Devices = list
+	pruneRDP(&c)
 	if err := saveConfig(c); err != nil {
 		return nil, err
 	}
@@ -442,6 +477,9 @@ func (s *server) apiUpdate(_ http.ResponseWriter, r *http.Request) (any, error) 
 		if err := installUpdate(ctx, rel); err != nil {
 			return nil, err
 		}
+		if androidApp { // the activity takes it from here; Android ends this copy when it installs
+			return map[string]bool{"ok": true}, nil
+		}
 		go func() { // the new version is starting: let this reply reach the page, then quit
 			time.Sleep(700 * time.Millisecond)
 			if s.native && windowOp("close") {
@@ -485,7 +523,7 @@ func (s *server) apiLook(_ http.ResponseWriter, r *http.Request) (any, error) {
 	c := loadConfig()
 	c.Theme = strings.TrimPrefix(in.Theme, "system")
 	if in.Backdrop != "" {
-		c.Backdrop = strings.TrimPrefix(in.Backdrop, "mica")
+		c.Backdrop = in.Backdrop // saved as chosen: "" now means the default, Solid
 	}
 	if err := saveConfig(c); err != nil {
 		return nil, err
@@ -650,6 +688,33 @@ func (s *server) refreshLoop() {
 			need[siteKey{d.Console, d.Site}] = true
 		}
 		now := time.Now()
+		// Space the checks out on consoles with many watched sites, to stay under UniFi's 100
+		// requests a minute per console (ratelimit.go).
+		normal, fast := map[string]int{}, map[string]int{}
+		s.mu.Lock()
+		for k := range need {
+			if st := s.sites[k]; st != nil && now.Before(st.fastUntil) {
+				fast[k.console]++
+			} else {
+				normal[k.console]++
+			}
+		}
+		stretch := map[string]float64{}
+		slowed := map[string]slowInfo{}
+		for k := range need {
+			if _, done := stretch[k.console]; done {
+				continue
+			}
+			f := pollPlan(normal[k.console], fast[k.console])
+			stretch[k.console] = f
+			// Tell the user only when the everyday checks themselves don't fit, not for the few
+			// minutes after a wake.
+			if base := pollPlan(normal[k.console]+fast[k.console], 0); base > 1 {
+				slowed[k.console] = slowInfo{Sites: normal[k.console] + fast[k.console], Every: int(30*base + 0.5)}
+			}
+		}
+		s.slowed = slowed
+		s.mu.Unlock()
 		for k := range need {
 			s.mu.Lock()
 			st := s.sites[k]
@@ -661,6 +726,7 @@ func (s *server) refreshLoop() {
 			if now.Before(st.fastUntil) {
 				every = 4 * time.Second
 			}
+			every = time.Duration(float64(every) * stretch[k.console])
 			due := !st.busy && now.Sub(st.at) >= every
 			if due {
 				st.busy = true

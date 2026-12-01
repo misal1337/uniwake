@@ -390,7 +390,8 @@ html[data-os="android"] .btn:hover { background: var(--ctl-hover); }
 html[data-os="android"] .btn.accent:hover { background: var(--accent); }
 html[data-os="android"] .btn.subtle:hover { background: var(--row-hover); }
 html[data-os="android"] :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-html[data-os="android"] .arow:focus-within { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: var(--r-card); }
+html[data-os="android"] .arow:focus-within { outline: 3px solid var(--accent); outline-offset: -3px; border-radius: var(--r-card); background: var(--row-hover); }
+html[data-os="android"] .arow, html[data-os="android"] .dev { scroll-margin: 24px 0; }
 /* "Add devices" is a floating action button */
 html[data-os="android"] #addBtn { position: fixed; right: 16px; bottom: 44px; z-index: 5; height: 56px; border-radius: 16px; padding: 0 20px;
   box-shadow: 0 4px 8px 3px rgba(0,0,0,.15), 0 1px 3px rgba(0,0,0,.3); font-size: 15px; }
@@ -450,3 +451,12 @@ html[data-os="android"] .chip:hover, html[data-os="android"] .linkbtn:hover { te
   html[data-os="android"] .dev .btn.icon { width: 36px; }
 }
 html[data-os="android"] .bar > .spacer { display: none; }
+/* Remote Desktop (Windows app): the row button and the dialog */
+.dev .rdpbtn svg { width: 17px; height: 17px; }
+.dev .rdpbtn:not(.set) { color: var(--text3); }
+.dev .rdpbtn.set { color: var(--accent); }
+.rdpport { width: 84px; flex: none; }
+.row .field:not(.rdpport):not([type="date"]) { flex: 1; min-width: 0; }
+/* a console whose checks are spaced out (or rate-limited by UniFi) */
+.limitnote { margin: 0 4px 8px; padding: 8px 12px; border-radius: var(--r-card); background: var(--card); border: 1px solid var(--card-stroke); border-left: 3px solid var(--warn); font-size: var(--fs-small); color: var(--text2); }
+.limitnote.bad { border-left-color: var(--bad); }

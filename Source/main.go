@@ -97,7 +97,7 @@ func runGUI(noWindow bool) {
 	// Windows: the app's own window, with a backdrop. It runs until the window closes.
 	if nativeWindowSupported() {
 		s.native = true
-		if err := runNativeWindow(s.url()); err == nil {
+		if err := runNativeWindow(s); err == nil {
 			_ = srv.Close()
 			return
 		}

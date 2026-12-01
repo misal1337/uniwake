@@ -9,7 +9,8 @@ package main
 //     readable with the phone's Keystore. stdin then stays open; when the activity's process goes
 //     away, stdin closes and this program quits.
 //   - reads lines on stdout: "url\t<page address>" once the page is ready, and "open\t<link>" when
-//     the page wants a link opened in the browser.
+//     the page wants a link opened in the browser, and "install\t<apk path>" when an update has
+//     been downloaded and checked (the activity installs it with Android's package installer).
 //   - sets UNIWAKE_CONFIG_DIR / UNIWAKE_CACHE_DIR (the app's private folders), UNIWAKE_DNS (the
 //     phone's DNS servers: Android has no /etc/resolv.conf), TZ, and UNIWAKE_ACCENT_LIGHT/DARK
 //     (the Material You colours).
