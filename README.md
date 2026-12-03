@@ -1,4 +1,4 @@
-# Uniwake v2.0
+# Uniwake v2.1
 
 Wake wired PCs on any of your UniFi sites from anywhere: from home to the office and back, with no
 port forwarding and no VPN. Works on **Windows**, **macOS**, **Debian-based Linux** and **Android**
@@ -67,6 +67,13 @@ you. To change or remove the details, use **Edit Remote Desktop details…** in 
 - The PC needs Remote Desktop switched on (Windows Pro or higher) and a route from where you are:
   Tailscale on both PCs is the simplest way through CG-NAT; a static IP or DDNS name needs the port
   forwarded on the router.
+- **An account without a password:** tick **This account has no password** instead of entering one.
+  Uniwake then signs in with the user name and an empty password.
+- **Several PCs behind one address** (one DDNS name, a port per PC): Windows remembers only one
+  login per address, ignoring the port, so its own *Remember me* keeps just the last PC. Uniwake keeps
+  one login per PC and hands Windows the right one, with the right user name, before each connection,
+  so switching between them signs straight in. A PC like that needs its password (or *no password*)
+  saved in Uniwake: connecting asks for it the first time.
 - Wake the PC first and wait until it shows Online.
 
 ## Privacy
@@ -129,10 +136,10 @@ Download from the [Releases page](https://github.com/misal1337/uniwake/releases/
 | System | File | How |
 |---|---|---|
 | Windows 10/11 x64 | `Uniwake.exe` | Run it; nothing to install. Code-signed from v2.0. |
-| macOS 11+ (Apple silicon and Intel) | `Uniwake-2.0-macOS.zip` | Unzip and move **Uniwake** to Applications. It isn't notarised yet: the first time, right-click it and choose **Open**, or run `xattr -dr com.apple.quarantine "/Applications/Uniwake.app"`. |
-| Debian, Ubuntu, Linux Mint, Pop!_OS, elementary, Zorin, Kali, MX, Raspberry Pi OS (64-bit) … | `uniwake_2.0_amd64.deb` or `_arm64.deb` | `sudo apt install ./uniwake_2.0_amd64.deb` |
-| Any other Linux | `uniwake-2.0-linux-amd64.tar.gz` / `arm64` | Unpack and run `uniwake`. |
-| Android 12+ phones, tablets and Android TV (ARM 32/64-bit) | `Uniwake-2.0-android.apk` | Open the file on the device and allow installing from that app when Android asks. On a TV, copy it over with a file manager app or `adb install`. |
+| macOS 11+ (Apple silicon and Intel) | `Uniwake-2.1-macOS.zip` | Unzip and move **Uniwake** to Applications. It isn't notarised yet: the first time, right-click it and choose **Open**, or run `xattr -dr com.apple.quarantine "/Applications/Uniwake.app"`. |
+| Debian, Ubuntu, Linux Mint, Pop!_OS, elementary, Zorin, Kali, MX, Raspberry Pi OS (64-bit) … | `uniwake_2.1_amd64.deb` or `_arm64.deb` | `sudo apt install ./uniwake_2.1_amd64.deb` |
+| Any other Linux | `uniwake-2.1-linux-amd64.tar.gz` / `arm64` | Unpack and run `uniwake`. |
+| Android 12+ phones, tablets and Android TV (ARM 32/64-bit) | `Uniwake-2.1-android.apk` | Open the file on the device and allow installing from that app when Android asks. On a TV, copy it over with a file manager app or `adb install`. |
 
 The Linux, macOS and Android programs are static Go binaries, so they don't depend on the system's
 library versions.

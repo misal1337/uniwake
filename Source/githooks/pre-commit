@@ -4,7 +4,8 @@
 # It scans the staged files with the built Uniwake.exe; without it, it lets the commit through
 # with a warning.
 root=$(git rev-parse --show-toplevel)
-exe="$root/Uniwake.exe"
+exe="$root/release/unsigned/Uniwake.exe"
+[ -x "$exe" ] || exe=$(ls -d "$root"/release/signed/*/Uniwake.exe 2>/dev/null | sort -V | tail -n 1)
 [ -x "$exe" ] || exe="$root/uniwake"
 if [ ! -x "$exe" ]; then
 	echo "pre-commit: Uniwake isn't built, so the API key check was skipped." >&2

@@ -42,6 +42,7 @@ type rdpBackupPC struct {
 	Port     int    `json:"port,omitempty"`
 	User     string `json:"user,omitempty"`
 	Password string `json:"password,omitempty"`
+	Blank    bool   `json:"blank,omitempty"` // the account has no password
 }
 
 type rdpBackupBody struct {
@@ -83,7 +84,7 @@ func writeRDPBackup(path, password string) (int, error) {
 		if !ok {
 			continue
 		}
-		pc := rdpBackupPC{Name: rdpName(d), Host: e.Host, Port: e.port(), User: e.User}
+		pc := rdpBackupPC{Name: rdpName(d), Host: e.Host, Port: e.port(), User: e.User, Blank: e.Blank}
 		if e.PassBlob != "" {
 			p, err := unprotectRDP(e.PassBlob)
 			if err != nil {
@@ -170,7 +171,7 @@ func readRDPBackup(path, password string) (restored, dropped []string, err error
 			if !strings.EqualFold(rdpName(d), strings.TrimSpace(pc.Name)) || herr != nil {
 				continue
 			}
-			n := RDPEntry{Host: host, Port: pc.Port, User: pc.User}
+			n := RDPEntry{Host: host, Port: pc.Port, User: pc.User, Blank: pc.Blank && pc.Password == ""}
 			if n.Port < 1 || n.Port > 65535 {
 				n.Port = 3389
 			}

@@ -18,3 +18,4 @@ settings.json
 api-key
 *.key
 .env
+release/

@@ -8,10 +8,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 const rdpSupported = true
@@ -75,17 +77,35 @@ const (
 // "TERMSRV/<host>", a credential only Windows' own sign-in code can read back), then starts it.
 // Nothing secret is put on a command line or in a file.
 func rdpConnect(e RDPEntry, pass string) error {
-	if e.User != "" && pass != "" {
+	if err := prepareRDPLogin(e, pass); err != nil {
+		return err
+	}
+	mstsc := filepath.Join(os.Getenv("SystemRoot"), "System32", "mstsc.exe")
+	if _, err := os.Stat(mstsc); err != nil {
+		return errors.New("Remote Desktop Connection (mstsc.exe) isn't on this PC")
+	}
+	return exec.Command(mstsc, "/v:"+e.address()).Start()
+}
+
+// prepareRDPLogin leaves Windows with this device's login and user name for its address: the saved
+// password when Uniwake has one, an empty one for an account without a password (Blank); otherwise
+// no other user's login, so Remote Desktop asks for this one.
+func prepareRDPLogin(e RDPEntry, pass string) error {
+	if e.User != "" && (pass != "" || e.Blank) {
+		if e.Blank {
+			pass = ""
+		}
 		pw := utf16.Encode([]rune(pass))
-		blob := unsafe.Slice((*byte)(unsafe.Pointer(&pw[0])), len(pw)*2)
 		c := credential{
-			Type:               credTypeDomainPassword,
-			TargetName:         windows.StringToUTF16Ptr("TERMSRV/" + e.Host),
-			Comment:            windows.StringToUTF16Ptr("Saved by Uniwake"),
-			CredentialBlobSize: uint32(len(blob)),
-			CredentialBlob:     &blob[0],
-			Persist:            credPersistLocal,
-			UserName:           windows.StringToUTF16Ptr(e.User),
+			Type:       credTypeDomainPassword,
+			TargetName: windows.StringToUTF16Ptr("TERMSRV/" + e.Host),
+			Comment:    windows.StringToUTF16Ptr("Saved by Uniwake"),
+			Persist:    credPersistLocal,
+			UserName:   windows.StringToUTF16Ptr(e.User),
+		}
+		if len(pw) > 0 {
+			blob := unsafe.Slice((*byte)(unsafe.Pointer(&pw[0])), len(pw)*2)
+			c.CredentialBlobSize, c.CredentialBlob = uint32(len(blob)), &blob[0]
 		}
 		r, _, err := procCredWrite.Call(uintptr(unsafe.Pointer(&c)), 0)
 		for i := range pw {
@@ -94,12 +114,63 @@ func rdpConnect(e RDPEntry, pass string) error {
 		if r == 0 {
 			return errors.New("Windows wouldn't save the login for Remote Desktop: " + err.Error())
 		}
+	} else if e.User != "" {
+		dropOtherUsersLogin(e)
 	}
-	mstsc := filepath.Join(os.Getenv("SystemRoot"), "System32", "mstsc.exe")
-	if _, err := os.Stat(mstsc); err != nil {
-		return errors.New("Remote Desktop Connection (mstsc.exe) isn't on this PC")
+	if e.User != "" {
+		setRDPUserHint(e)
 	}
-	return exec.Command(mstsc, "/v:"+e.address()).Start()
+	return nil
+}
+
+var (
+	procCredRead = advapi32.NewProc("CredReadW")
+	procCredFree = advapi32.NewProc("CredFree")
+)
+
+// rdpLoginUser is the user name of the login Windows keeps for TERMSRV/<host>, "" when there is none.
+// Only the user name is read: a saved Remote Desktop password can't be read back by any app.
+func rdpLoginUser(host string) string {
+	var p *credential
+	r, _, _ := procCredRead.Call(uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("TERMSRV/"+host))), credTypeDomainPassword, 0, uintptr(unsafe.Pointer(&p)))
+	if r == 0 || p == nil {
+		return ""
+	}
+	defer procCredFree.Call(uintptr(unsafe.Pointer(p)))
+	return windows.UTF16PtrToString(p.UserName)
+}
+
+// dropOtherUsersLogin is for a device without a password saved in Uniwake. Windows keeps one login per
+// host name, port ignored, so when it holds another user's login (another PC behind the same address),
+// Remote Desktop would send that user's password with this user's name and fail, a failed sign-in that
+// counts towards the remote PC's lockout. Removing it gives a clean prompt for this PC instead.
+func dropOtherUsersLogin(e RDPEntry) {
+	if u := rdpLoginUser(e.Host); u != "" && !strings.EqualFold(u, e.User) {
+		rdpForgetLogin(e.Host)
+	}
+}
+
+// setRDPUserHint makes Remote Desktop Connection fill in this device's user name. It remembers the
+// last user name per host name in HKCU\...\Terminal Server Client\Servers\<host>\UsernameHint, and
+// both that and the saved login (TERMSRV/<host>) ignore the port. So two PCs behind one address
+// (adarsha.example.com:204 and :205) share them: after a login to one, the other opened with the
+// first one's user name, didn't use the login saved for it, and stopped at the sign-in prompt. The
+// login is written before every connection; this puts the matching user name next to it. Both the
+// host and host:port keys are set, whichever Remote Desktop reads.
+func setRDPUserHint(e RDPEntry) {
+	const servers = `Software\Microsoft\Terminal Server Client\Servers\`
+	names := []string{e.Host}
+	if a := e.address(); a != e.Host {
+		names = append(names, a)
+	}
+	for _, n := range names {
+		k, _, err := registry.CreateKey(registry.CURRENT_USER, servers+n, registry.QUERY_VALUE|registry.SET_VALUE)
+		if err != nil {
+			continue
+		}
+		_ = k.SetStringValue("UsernameHint", e.User)
+		k.Close()
+	}
 }
 
 // openFileName is OPENFILENAMEW.

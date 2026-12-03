@@ -1,8 +1,9 @@
 # Builds Uniwake for Windows, macOS and Linux from this Windows PC, offline:
-#   ..\Uniwake.exe                              Windows x64
-#   ..\dist\Uniwake-<ver>-macOS.zip             "Uniwake.app", universal (Apple silicon + Intel)
-#   ..\dist\uniwake_<ver>_amd64.deb / _arm64.deb Debian, Ubuntu, Mint, Pop!_OS, Raspberry Pi OS ...
-#   ..\dist\uniwake-<ver>-linux-<arch>.tar.gz   the bare Linux binary, for other distros
+#   ..\release\unsigned\Uniwake.exe                          Windows x64 (signed separately)
+#   ..\release\signed\<ver>\Uniwake-<ver>-android.apk        Android, signed with the release key
+#   ..\release\unsigned\Uniwake-<ver>-macOS.zip             "Uniwake.app", universal (Apple silicon + Intel)
+#   ..\release\unsigned\uniwake_<ver>_amd64.deb / _arm64.deb Debian, Ubuntu, Mint, Pop!_OS, Raspberry Pi OS ...
+#   ..\release\unsigned\uniwake-<ver>-linux-<arch>.tar.gz   the bare Linux binary, for other distros
 # Everything is pure Go (CGO off), so the Linux binaries are static and run on any distro.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -16,7 +17,8 @@ $env:CGO_ENABLED = '0'
 $version = (Get-Content version.txt -Raw).Trim()          # e.g. 1.0
 $full = "$version.0"
 $root = Split-Path $PSScriptRoot -Parent
-$dist = Join-Path $root 'dist'
+$dist = Join-Path $root 'release\unsigned'
+$signedDir = Join-Path $root "release\signed\$version"
 $obj = Join-Path $PSScriptRoot 'obj'
 New-Item -ItemType Directory -Force $dist, $obj | Out-Null
 
@@ -37,7 +39,7 @@ Invoke-Native 'mkpkg' { go build -o "$obj\mkpkg.exe" ./cmd/mkpkg }
 # Windows: icon, version info and an asInvoker, per-monitor-DPI manifest.
 $winres = if (Test-Path "$tools\go-winres.exe") { "$tools\go-winres.exe" } else { 'go-winres' }
 Invoke-Native 'resources' { & $winres simply --arch amd64 --out rsrc --icon "$obj\app.ico" --manifest gui --product-name 'Uniwake' --file-description 'Uniwake' --original-filename 'Uniwake.exe' --copyright 'Copyright (c) 2026 misal1337' --product-version $full --file-version $full }
-$exe = Join-Path $root 'Uniwake.exe'
+$exe = Join-Path $dist 'Uniwake.exe'
 $running = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
 if ($running) { Move-Item $exe "$exe.old-$(Get-Date -Format yyyyMMddHHmmss)" }   # it may be open
 try { Build windows amd64 $exe '-H=windowsgui' } finally { Remove-Item rsrc_windows_amd64.syso -ErrorAction SilentlyContinue }
@@ -99,7 +101,8 @@ if ((Test-Path $bt) -and (Test-Path $androidJar) -and (Test-Path "$jdk\bin\javac
         Invoke-Native 'keytool' { & "$jdk\bin\keytool.exe" -genkeypair -keystore $ks -storetype PKCS12 -alias uniwake -keyalg RSA -keysize 4096 -validity 36500 -dname 'CN=Uniwake, O=misal1337' -storepass $pw -keypass $pw }
         Write-Warning "Created the Android signing key in $sign. Back it up: updates need the same key."
     }
-    $apk = "$dist\Uniwake-$version-android.apk"
+    New-Item -ItemType Directory -Force $signedDir | Out-Null
+    $apk = "$signedDir\Uniwake-$version-android.apk"
     Invoke-Native 'apksigner' { & "$bt\apksigner.bat" sign --ks $ks --ks-key-alias uniwake --ks-pass "file:$pass" --out $apk "$ad\aligned.apk" }
     Remove-Item "$apk.idsig" -ErrorAction SilentlyContinue
     Invoke-Native 'apksigner verify' { & "$bt\apksigner.bat" verify $apk }
@@ -113,12 +116,12 @@ if ((Test-Path $bt) -and (Test-Path $androidJar) -and (Test-Path "$jdk\bin\javac
 $env:GOOS = $null; $env:GOARCH = $null
 & $exe key scan $PSScriptRoot (Split-Path $PSScriptRoot -Parent | Join-Path -ChildPath 'README.md') $exe $obj
 if ($LASTEXITCODE -ne 0) {
-    Remove-Item $exe, "$dist\*$version*" -Force -ErrorAction SilentlyContinue
+    Remove-Item $exe, "$dist\*$version*", "$signedDir\*$version*.apk" -Force -ErrorAction SilentlyContinue
     throw 'The API key was found in the source or a build: outputs deleted. Remove it and build again.'
 }
 # Once this is a git repository, the same check runs on every commit.
 if ((Test-Path (Join-Path $root '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) { git -C $root config core.hooksPath Source/githooks }
 
-Get-Item $exe, "$dist\*$version*" | ForEach-Object {
+Get-Item $exe, "$dist\*$version*", "$signedDir\*.apk" -ErrorAction SilentlyContinue | ForEach-Object {
     '{0,-42} {1,6:N1} MB  {2}' -f $_.Name, ($_.Length / 1MB), (Get-FileHash $_.FullName -Algorithm SHA256).Hash.Substring(0, 16)
 }

@@ -587,6 +587,8 @@ function rdpShowEdit() {
   $("rdpPort").value = rdpData && rdpData.port !== 3389 ? rdpData.port : "";
   $("rdpUser").value = rdpData ? rdpData.user : "";
   $("rdpPass").value = "";
+  $("rdpBlank").checked = !!(rdpData && rdpData.blank);
+  $("rdpPass").disabled = $("rdpBlank").checked;
   $("rdpPass").placeholder = rdpData && rdpData.hasPassword ? "Saved: leave empty to keep it" : "";
   $("rdpForget").hidden = !rdpData;
   $("rdpSave").hidden = false;
@@ -596,8 +598,8 @@ async function rdpConnect(d) {
   rdpBusy.add(d.id);
   render();
   try {
-    await api("rdp", { action: "connect", id: d.id });
-    toast("Opening Remote Desktop to " + d.rdp + "…" + (d.known && !d.online ? " UniFi sees this PC as offline: wake it first if it doesn't connect." : ""));
+    const r = await api("rdp", { action: "connect", id: d.id });
+    toast("Opening Remote Desktop to " + d.rdp + "…" + (r && r.note ? " " + r.note : d.known && !d.online ? " UniFi sees this PC as offline: wake it first if it doesn't connect." : ""));
   } catch (e) { toast(e.message, true); }
   rdpBusy.delete(d.id);
   render();
@@ -608,7 +610,7 @@ $("rdpForm").onsubmit = async (ev) => {
   rdpErr("");
   $("rdpSave").disabled = true;
   try {
-    const r = await api("rdp", { action: "save", id: rdpId, host: $("rdpHost").value, port: $("rdpPort").value, user: $("rdpUser").value, password: $("rdpPass").value });
+    const r = await api("rdp", { action: "save", id: rdpId, host: $("rdpHost").value, port: $("rdpPort").value, user: $("rdpUser").value, password: $("rdpBlank").checked ? "" : $("rdpPass").value, blank: $("rdpBlank").checked });
     $("rdpPass").value = "";
     $("rdpDlg").hidden = true;
     toast("Saved. Click the monitor button to connect to " + r.rdp.address + ".");
@@ -903,3 +905,5 @@ load().then(() => {
   else if (/[#&]open=look/.test(location.hash)) openLook();
   else if (/[#&]open=rdp/.test(location.hash) && state && state.devices.length) openRDP(state.devices[0].id);
 });
+
+$("rdpBlank").onchange = () => { $("rdpPass").disabled = $("rdpBlank").checked; if ($("rdpBlank").checked) $("rdpPass").value = ""; };

@@ -20,6 +20,7 @@ type RDPEntry struct {
 	Port     int    `json:"port,omitempty"`
 	User     string `json:"user,omitempty"`
 	PassBlob string `json:"passBlob,omitempty"` // encrypted password, base64
+	Blank    bool   `json:"blank,omitempty"`    // the account has no password: Windows gets the user name and an empty one
 }
 
 func (e RDPEntry) port() int {
@@ -64,7 +65,12 @@ type rdpView struct {
 	Port        int    `json:"port"`
 	User        string `json:"user"`
 	HasPassword bool   `json:"hasPassword"`
+	Blank       bool   `json:"blank"`
 	Address     string `json:"address"`
+}
+
+func (e RDPEntry) view() rdpView {
+	return rdpView{e.Host, e.port(), e.User, e.PassBlob != "", e.Blank, e.address()}
 }
 
 func (s *server) apiRDP(_ http.ResponseWriter, r *http.Request) (any, error) {
@@ -75,6 +81,8 @@ func (s *server) apiRDP(_ http.ResponseWriter, r *http.Request) (any, error) {
 		Port     string `json:"port"`
 		User     string `json:"user"`
 		Password string `json:"password"`
+		Ask      string `json:"ask"`
+		Blank    bool   `json:"blank"` // the account has no password // "1": for a PC that needs its password in Uniwake, say so instead of connecting
 	}
 	if err := readJSON(r, &in); err != nil {
 		return nil, err
@@ -98,7 +106,7 @@ func (s *server) apiRDP(_ http.ResponseWriter, r *http.Request) (any, error) {
 		if !has {
 			return map[string]any{"set": false}, nil
 		}
-		return map[string]any{"set": true, "rdp": rdpView{e.Host, e.port(), e.User, e.PassBlob != "", e.address()}}, nil
+		return map[string]any{"set": true, "rdp": e.view()}, nil
 	case "save":
 		host, err := cleanHost(in.Host)
 		if err != nil {
@@ -118,7 +126,13 @@ func (s *server) apiRDP(_ http.ResponseWriter, r *http.Request) (any, error) {
 			rdpForgetLogin(e.Host) // the old address's entry in Credential Manager
 		}
 		n := RDPEntry{Host: host, Port: port, User: user, PassBlob: e.PassBlob}
-		if in.Password != "" {
+		switch {
+		case in.Blank:
+			if user == "" {
+				return nil, errors.New("enter the user name: an account without a password still has one")
+			}
+			n.PassBlob, n.Blank = "", true
+		case in.Password != "":
 			if n.PassBlob, err = protectRDP(in.Password); err != nil {
 				return nil, err
 			}
@@ -130,7 +144,7 @@ func (s *server) apiRDP(_ http.ResponseWriter, r *http.Request) (any, error) {
 		if err := saveConfig(c); err != nil {
 			return nil, err
 		}
-		return map[string]any{"set": true, "rdp": rdpView{n.Host, n.port(), n.User, n.PassBlob != "", n.address()}}, nil
+		return map[string]any{"set": true, "rdp": n.view()}, nil
 	case "forget":
 		if has {
 			rdpForgetLogin(e.Host)
@@ -152,12 +166,41 @@ func (s *server) apiRDP(_ http.ResponseWriter, r *http.Request) (any, error) {
 			}
 			pass = p
 		}
+		// Windows remembers one password per address (the port doesn't count), so for PCs behind the
+		// same address its "Remember me" keeps only the last one, and each switch asks again. Uniwake
+		// keeps one per PC and hands Windows the right one, so such a PC needs its password here.
+		other := ""
+		if pass == "" && !e.Blank && e.User != "" {
+			other = sharesAddress(c, in.ID, e.Host)
+		}
+		if other != "" && in.Ask == "1" {
+			return map[string]any{"needPassword": true, "other": other}, nil
+		}
 		if err := rdpConnect(e, pass); err != nil {
 			return nil, err
+		}
+		if other != "" {
+			return map[string]any{"ok": true, "note": other + " uses the same address, and Windows remembers only one password per address. Save this PC's password in Uniwake (Edit) and Uniwake signs in to each one without asking."}, nil
 		}
 		return map[string]bool{"ok": true}, nil
 	}
 	return nil, errors.New("unknown action")
+}
+
+// sharesAddress is the name of another device with Remote Desktop details for the same host ("" if none).
+func sharesAddress(c Config, id, host string) string {
+	for oid, o := range c.RDP {
+		if oid == id || !strings.EqualFold(o.Host, host) {
+			continue
+		}
+		for _, d := range c.Devices {
+			if d.id() == oid && d.Name != "" {
+				return d.Name
+			}
+		}
+		return "Another PC"
+	}
+	return ""
 }
 
 // pruneRDP drops the settings (and Windows' saved logins) of devices no longer in the list.

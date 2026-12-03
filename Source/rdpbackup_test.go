@@ -5,6 +5,8 @@ package main
 import (
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 func TestRDPBackupRoundTrip(t *testing.T) {
@@ -64,5 +66,77 @@ func TestRDPBackupRoundTrip(t *testing.T) {
 	}
 	if p, err := unprotectRDP(e.PassBlob); err != nil || p != "s3cret pass" {
 		t.Fatalf("password %q, %v", p, err)
+	}
+}
+
+// PCs behind one address, one with a password and two without (the user's own set-up): the backup
+// keeps each one's kind of login, and after restoring, connecting hands Windows the right one.
+func TestRDPBackupKeepsBlankAndPasswordLogins(t *testing.T) {
+	t.Setenv("UNIWAKE_CONFIG_DIR", t.TempDir())
+	blob, err := protectRDP("pw for PC3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := func(mac, name string) Device { return Device{Console: "c1", Site: "s", MAC: mac, Name: name} }
+	src := Config{
+		Devices: []Device{dev("02:00:00:00:00:03", "PC3"), dev("02:00:00:00:00:04", "PC4"), dev("02:00:00:00:00:05", "PC5")},
+		RDP: map[string]RDPEntry{
+			"c1/s/02:00:00:00:00:03": {Host: "office.example.com", Port: 203, User: "PC3", PassBlob: blob},
+			"c1/s/02:00:00:00:00:04": {Host: "office.example.com", Port: 204, User: "PC4", Blank: true},
+			"c1/s/02:00:00:00:00:05": {Host: "office.example.com", Port: 205, User: "PC5", Blank: true},
+		},
+	}
+	if err := saveConfig(src); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "b"+rdpBackupExt)
+	if n, err := writeRDPBackup(file, "correct horse"); err != nil || n != 3 {
+		t.Fatalf("backup: n=%d err=%v", n, err)
+	}
+	// A fresh install: the same PCs, no Remote Desktop details yet.
+	if err := saveConfig(Config{Devices: src.Devices}); err != nil {
+		t.Fatal(err)
+	}
+	restored, dropped, err := readRDPBackup(file, "correct horse")
+	if err != nil || len(restored) != 3 || len(dropped) != 0 {
+		t.Fatalf("restored %v, dropped %v, %v", restored, dropped, err)
+	}
+	c := loadConfig()
+	pc3, pc4, pc5 := c.RDP["c1/s/02:00:00:00:00:03"], c.RDP["c1/s/02:00:00:00:00:04"], c.RDP["c1/s/02:00:00:00:00:05"]
+	if pc3.Blank || pc3.User != "PC3" || pc3.Port != 203 {
+		t.Fatalf("PC3: %+v", pc3)
+	}
+	if p, err := unprotectRDP(pc3.PassBlob); err != nil || p != "pw for PC3" {
+		t.Fatalf("PC3 password %q, %v", p, err)
+	}
+	if !pc4.Blank || pc4.PassBlob != "" || !pc5.Blank || pc5.PassBlob != "" {
+		t.Fatalf("PC4 %+v, PC5 %+v", pc4, pc5)
+	}
+
+	// Connecting after the restore: each one leaves its own login for the shared address.
+	host := "uniwake-test3.invalid"
+	defer func() {
+		rdpForgetLogin(host)
+		for _, k := range []string{host, host + ":203", host + ":204", host + ":205"} {
+			_ = registry.DeleteKey(registry.CURRENT_USER, `Software\Microsoft\Terminal Server Client\Servers\`+k)
+		}
+	}()
+	for _, s := range []struct {
+		e    RDPEntry
+		want string
+	}{{pc3, "PC3"}, {pc4, "PC4"}, {pc3, "PC3"}, {pc5, "PC5"}} {
+		s.e.Host = host
+		pass := ""
+		if s.e.PassBlob != "" {
+			if pass, err = unprotectRDP(s.e.PassBlob); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := prepareRDPLogin(s.e, pass); err != nil {
+			t.Fatal(err)
+		}
+		if got := rdpLoginUser(host); got != s.want {
+			t.Fatalf("after %s: login user %q", s.want, got)
+		}
 	}
 }

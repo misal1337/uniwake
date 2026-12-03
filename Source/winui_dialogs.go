@@ -789,6 +789,9 @@ type rdpState struct {
 	host, port, user, pass field
 	err                    string
 	forgetArmed            time.Time
+	ask                    string    // the other PC on the same address, when connect asked for this one's password
+	connect                *uiDevice // connect to it once saved
+	blank                  bool      // the account has no password
 }
 
 func (u *ui) openRDP(id string) {
@@ -812,7 +815,17 @@ func (u *ui) openRDP(id string) {
 			u.rdp.data = &v
 		}
 		u.rdpEdit()
+		if u.rdp.ask != "" {
+			u.focus = "rdppass"
+		}
 	})
+}
+
+// askRDPPassword opens the details of a PC that shares its address with another, at its password, and
+// connects once it's saved.
+func (u *ui) askRDPPassword(d uiDevice, other string) {
+	u.openRDP(d.ID)
+	u.rdp.ask, u.rdp.connect = other, &d
 }
 
 func (u *ui) rdpEdit() {
@@ -828,6 +841,7 @@ func (u *ui) rdpEdit() {
 			s.port.set(fmt.Sprint(d.Port))
 		}
 		s.user.set(d.User)
+		s.blank = d.Blank
 		if d.HasPassword {
 			s.pass.placeholder = "Saved: leave empty to keep it"
 		}
@@ -838,7 +852,7 @@ func (u *ui) rdpEdit() {
 func (u *ui) rdpSave() {
 	s := &u.rdp
 	s.busy, s.err = true, ""
-	in := map[string]string{"action": "save", "id": s.id, "host": s.host.String(), "port": s.port.String(), "user": s.user.String(), "password": s.pass.String()}
+	in := map[string]any{"action": "save", "id": s.id, "host": s.host.String(), "port": s.port.String(), "user": s.user.String(), "password": s.pass.String(), "blank": s.blank}
 	var r struct {
 		RDP rdpView `json:"rdp"`
 	}
@@ -853,22 +867,37 @@ func (u *ui) rdpSave() {
 		}
 		s.pass.set("")
 		u.dialog, u.focus = "", ""
-		u.showToast("Saved. Click the monitor button to connect to "+r.RDP.Address+".", false)
 		u.loadState()
+		if d := s.connect; d != nil {
+			s.connect = nil
+			d.RDP = r.RDP.Address
+			u.rdpConnect(*d)
+			return
+		}
+		u.showToast("Saved. Click the monitor button to connect to "+r.RDP.Address+".", false)
 	})
 }
 
 // rdpConnect starts Remote Desktop to a PC whose details are saved.
 func (u *ui) rdpConnect(d uiDevice) {
 	u.rdpBusy[d.ID] = true
+	var r struct {
+		Note         string `json:"note"`
+		NeedPassword bool   `json:"needPassword"`
+		Other        string `json:"other"`
+	}
 	u.async(func() error {
-		_, err := u.call("rdp", map[string]string{"action": "connect", "id": d.ID}, nil)
+		_, err := u.call("rdp", map[string]string{"action": "connect", "id": d.ID, "ask": "1"}, &r)
 		return err
 	}, func(err error) {
 		delete(u.rdpBusy, d.ID)
 		switch {
 		case err != nil:
 			u.showToast(err.Error(), true)
+		case r.NeedPassword:
+			u.askRDPPassword(d, r.Other)
+		case r.Note != "":
+			u.showToast("Opening Remote Desktop to "+d.RDP+"… "+r.Note, false)
 		case d.Known && !d.Online:
 			u.showToast("Opening Remote Desktop to "+d.RDP+"… UniFi sees this PC as offline: wake it first if it doesn't connect.", false)
 		default:
@@ -919,7 +948,11 @@ func (u *ui) drawRDP() {
 			}
 			left = []btnSpec{{"rdpforget", label, btnDanger, !s.busy, u.rdpForget}}
 		}
-		right = []btnSpec{cancel, {"rdpsave", "Save", btnAccent, !s.busy, u.rdpSave}}
+		save := "Save"
+		if s.connect != nil {
+			save = "Save and connect"
+		}
+		right = []btnSpec{cancel, {"rdpsave", save, btnAccent, !s.busy, u.rdpSave}}
 	}
 	u.drawDialog(dlgSpec{
 		title: "Remote Desktop",
@@ -931,6 +964,9 @@ func (u *ui) drawRDP() {
 				u.spinner(x+w/2, y+u.d(20), u.d(8))
 				y += u.d(44)
 			default:
+				if s.ask != "" {
+					y += u.para([]textRun{bold(s.ask), plain(" uses the same address, and Windows remembers only one password per address, so its "), bold("Remember me"), plain(" can't keep both. Enter this PC's password once, or tick "), bold("This account has no password"), plain(": Uniwake keeps the login for each PC and signs in directly from now on.")}, fBody, x, y, w, p.text) + u.d(14)
+				}
 				y += u.para([]textRun{plain("Opens Windows' own "), bold("Remote Desktop Connection"), plain(". The PC needs Remote Desktop switched on (Windows Pro or higher) and a way to reach it from here.")}, fBody, x, y, w, p.text2) + u.d(14)
 				y += u.label("Address: Tailscale IP, static IP or DDNS name", x, y, w)
 				pw := u.d(84)
@@ -940,10 +976,32 @@ func (u *ui) drawRDP() {
 				y += u.label("User name", x, y, w)
 				u.textField("rdpuser", &s.user, x, y, w, u.d(32))
 				y += u.d(44)
-				y += u.label("Password", x, y, w)
-				u.textField("rdppass", &s.pass, x, y, w, u.d(32))
-				y += u.d(38)
-				y += u.para([]textRun{plain("The password is saved encrypted for your Windows account (DPAPI) and never shown again. When you connect, it is handed to Windows' Credential Manager for Remote Desktop.")}, fSmall, x, y, w, p.text2)
+				if !s.blank {
+					y += u.label("Password", x, y, w)
+					u.textField("rdppass", &s.pass, x, y, w, u.d(32))
+					y += u.d(42)
+				}
+				// No password: the account signs in with an empty one (Windows' own Remember me keeps only
+				// one login per address, so Uniwake hands it this one before each connection).
+				u.checkbox(x, y+u.d(1), s.blank)
+				u.g.text("This account has no password", fBody, x+u.d(28), y, w-u.d(28), u.d(20), p.text, textOpts{})
+				u.addHit(hit{id: "rdpblank", x: x, y: y - u.d(4), w: w, h: u.d(28), click: func() {
+					s.blank = !s.blank
+					if s.blank {
+						s.pass.set("")
+						u.focus = ""
+					} else {
+						u.focus = "rdppass"
+					}
+				}})
+				u.focusable("rdpblank")
+				u.focusRing("rdpblank", x-u.d(4), y-u.d(4), w+u.d(8), u.d(28), u.d(4))
+				y += u.d(32)
+				if s.blank {
+					y += u.para([]textRun{plain("When you connect, Uniwake gives Windows this user name with an empty password, so Remote Desktop signs in without asking.")}, fSmall, x, y, w, p.text2)
+				} else {
+					y += u.para([]textRun{plain("The password is saved encrypted for your Windows account (DPAPI) and never shown again. When you connect, it is handed to Windows' Credential Manager for Remote Desktop.")}, fSmall, x, y, w, p.text2)
+				}
 			}
 			if s.err != "" {
 				y += u.d(10)
