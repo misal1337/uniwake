@@ -18,7 +18,7 @@ the magic packet on the PC's own network (VLAN).
 
 ## What you need
 
-- **UniFi Network Application 11.1 RC** (Release Candidate, 11.1.58 or newer) on every console whose
+- **UniFi Network Application 11.1 or newer on every console whose
   PCs you want to wake. 11.0 and older have no Wake-on-LAN at all; Uniwake shows those consoles'
   devices with Wake turned off. While 11.1 is a Release Candidate, the console must be on UniFi's
   Release Candidate channel to get it.
