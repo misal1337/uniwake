@@ -54,19 +54,28 @@ func (u *ui) menuItems(id string) []menuItem {
 	}
 	d := u.st.Devices[i]
 	list := append([]uiDevice{}, u.st.Devices...)
+	groups := make([]string, len(list))
+	for k, o := range list {
+		groups[k] = o.group()
+	}
 	var items []menuItem
-	if i > 0 {
-		items = append(items, menuItem{"Move up", false, func() {
-			list[i-1], list[i] = list[i], list[i-1]
-			u.saveDevices(list, nil)
+	move := func(label string, step int, whole bool) {
+		order := moveOrder(groups, i, step, whole)
+		if order == nil {
+			return
+		}
+		items = append(items, menuItem{label, false, func() {
+			moved := make([]uiDevice, len(order))
+			for k, from := range order {
+				moved[k] = list[from]
+			}
+			u.saveDevices(moved, nil)
 		}})
 	}
-	if i < len(list)-1 {
-		items = append(items, menuItem{"Move down", false, func() {
-			list[i+1], list[i] = list[i], list[i+1]
-			u.saveDevices(list, nil)
-		}})
-	}
+	move("Move up", -1, false)
+	move("Move down", 1, false)
+	move("Move "+d.group()+" group up", -1, true)
+	move("Move "+d.group()+" group down", 1, true)
 	if u.st.RDP {
 		label := "Set up Remote Desktop…"
 		if d.RDP != "" {

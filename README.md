@@ -1,4 +1,4 @@
-# Uniwake v2.1
+# Uniwake v2.2
 
 Wake wired PCs on any of your UniFi sites from anywhere: from home to the office and back, with no
 port forwarding and no VPN. Works on **Windows**, **macOS**, **Debian-based Linux** and **Android**
@@ -46,10 +46,11 @@ The line under the title shows how many days the key has left. Five days before 
 whenever UniFi refuses the key, a banner asks for a new one. To add a new key at any time (replacing
 the current one), change its date or forget it, click the **key** button at the top (or the expiry
 line). The **(i)** button shows the requirements and limitations. Each device shows the picture
-UniFi uses for it. Use **…** on a row to move it up or down, copy its MAC address or
+UniFi uses for it. Use **…** on a row to move it up or down in its group, move the
+whole group (console) up or down, copy its MAC address or
 remove it.
 
-## Remote Desktop (Windows)
+## Remote Desktop (Windows and Android)
 
 Each device in the Windows app has a **Remote Desktop** button (the screen with an arrow). Enter the
 PC's address (a **Tailscale IP**, a **static IP** or a **DDNS name**), the **port** (3389 unless you
@@ -75,6 +76,14 @@ you. To change or remove the details, use **Edit Remote Desktop details…** in 
   so switching between them signs straight in. A PC like that needs its password (or *no password*)
   saved in Uniwake: connecting asks for it the first time.
 - Wake the PC first and wait until it shows Online.
+
+### On Android
+
+The Android app has the same button. It opens the PC in Microsoft's **Windows App** (free on Google
+Play), or in another installed app that accepts `rdp://` links. Enter the address, port and user name
+once, from the monitor button or the row's **…** menu. Uniwake passes those on; the Remote Desktop app
+asks for the password itself, so Uniwake doesn't ask for it or keep it on Android. Remote Desktop
+backup is only in the Windows app.
 
 ## Privacy
 
@@ -136,10 +145,10 @@ Download from the [Releases page](https://github.com/misal1337/uniwake/releases/
 | System | File | How |
 |---|---|---|
 | Windows 10/11 x64 | `Uniwake.exe` | Run it; nothing to install. Code-signed from v2.0. |
-| macOS 11+ (Apple silicon and Intel) | `Uniwake-2.1-macOS.zip` | Unzip and move **Uniwake** to Applications. It isn't notarised yet: the first time, right-click it and choose **Open**, or run `xattr -dr com.apple.quarantine "/Applications/Uniwake.app"`. |
-| Debian, Ubuntu, Linux Mint, Pop!_OS, elementary, Zorin, Kali, MX, Raspberry Pi OS (64-bit) … | `uniwake_2.1_amd64.deb` or `_arm64.deb` | `sudo apt install ./uniwake_2.1_amd64.deb` |
-| Any other Linux | `uniwake-2.1-linux-amd64.tar.gz` / `arm64` | Unpack and run `uniwake`. |
-| Android 12+ phones, tablets and Android TV (ARM 32/64-bit) | `Uniwake-2.1-android.apk` | Open the file on the device and allow installing from that app when Android asks. On a TV, copy it over with a file manager app or `adb install`. |
+| macOS 11+ (Apple silicon and Intel) | `Uniwake-2.2-macOS.zip` | Unzip and move **Uniwake** to Applications. It isn't notarised yet: the first time, right-click it and choose **Open**, or run `xattr -dr com.apple.quarantine "/Applications/Uniwake.app"`. |
+| Debian, Ubuntu, Linux Mint, Pop!_OS, elementary, Zorin, Kali, MX, Raspberry Pi OS (64-bit) … | `uniwake_2.2_amd64.deb` or `_arm64.deb` | `sudo apt install ./uniwake_2.2_amd64.deb` |
+| Any other Linux | `uniwake-2.2-linux-amd64.tar.gz` / `arm64` | Unpack and run `uniwake`. |
+| Android 12+ phones, tablets and Android TV (ARM 32/64-bit) | `Uniwake-2.2-android.apk` | Open the file on the device and allow installing from that app when Android asks. On a TV, copy it over with a file manager app or `adb install`. |
 
 The Linux, macOS and Android programs are static Go binaries, so they don't depend on the system's
 library versions.

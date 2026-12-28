@@ -23,7 +23,7 @@ type Config struct {
 	Devices    []Device            `json:"devices,omitempty"`    // what the user chose to show, in their order
 	Theme      string              `json:"theme,omitempty"`      // "" (follow the system), "light", "dark"
 	Backdrop   string              `json:"backdrop,omitempty"`   // Windows: "" (Acrylic, the default), "mica", "acrylic", "none" (Solid)
-	RDP        map[string]RDPEntry `json:"rdp,omitempty"`        // Windows: Remote Desktop settings by device id
+	RDP        map[string]RDPEntry `json:"rdp,omitempty"`        // Windows, Android: Remote Desktop settings by device id
 }
 
 // Device is one client the user added to the main window. Name and the console's name are kept from

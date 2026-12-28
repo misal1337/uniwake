@@ -1,13 +1,14 @@
-//go:build !windows
+//go:build !windows && !androidapp
 
 package main
 
 import "errors"
 
-// Remote Desktop is only in the Windows app (it starts Windows' own Remote Desktop Connection).
+// Remote Desktop is only in the Windows app (Windows' own Remote Desktop Connection) and the Android
+// app (rdp_androidapp.go).
 const rdpSupported = false
 
-var errNoRDP = errors.New("Remote Desktop is only in the Windows app")
+var errNoRDP = errors.New("Remote Desktop is only in the Windows and Android apps")
 
 func protectRDP(string) (string, error)   { return "", errNoRDP }
 func unprotectRDP(string) (string, error) { return "", errNoRDP }

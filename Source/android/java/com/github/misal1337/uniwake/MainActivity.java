@@ -171,6 +171,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    // Opens a PC in Microsoft's Windows App, else in any other app that takes rdp:// links. With
+    // neither installed, it opens Windows App's page on Google Play.
+    private void openRdp(String link) {
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(new Intent(i).setPackage(WINDOWS_APP));
+            return;
+        } catch (Exception ignored) {
+        }
+        try {
+            startActivity(i);
+            return;
+        } catch (Exception ignored) {
+        }
+        web.evaluateJavascript("window.__rdpMissing && window.__rdpMissing()", null);
+        openLink("market://details?id=" + WINDOWS_APP);
+    }
+
+    private static final String WINDOWS_APP = "com.microsoft.rdc.androidx";
+
     // ---- the core ----
 
     private void startCore() {
@@ -215,6 +235,8 @@ public class MainActivity extends Activity {
                     ui.post(() -> openLink(v));
                 } else if (kind.equals("install")) {
                     ui.post(() -> installUpdate(v));
+                } else if (kind.equals("rdp") && v.startsWith("rdp://")) {
+                    ui.post(() -> openRdp(v));
                 }
             }
         } catch (Exception ignored) {

@@ -209,8 +209,8 @@ func (s *server) apiRDPBackup(_ http.ResponseWriter, r *http.Request) (any, erro
 	if err := readJSON(r, &in); err != nil {
 		return nil, err
 	}
-	if !rdpSupported {
-		return nil, errors.New("Remote Desktop is only in the Windows app")
+	if !rdpSupported || androidApp {
+		return nil, errors.New("Remote Desktop backup is only in the Windows app")
 	}
 	save := in.Action == "save"
 	if !save && in.Action != "restore" {

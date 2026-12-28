@@ -129,7 +129,7 @@ function render() {
   applyLook();
   applyAccent();
   $("ver").textContent = "v" + state.version;
-  $("bakBtn").hidden = !state.rdp;
+  $("bakBtn").hidden = !state.rdp || platform() === "android";
 
   // The key's line under the title.
   const k = state.key, chip = $("keyChip");
@@ -172,7 +172,7 @@ function render() {
   }
   const groups = new Map();
   for (const d of state.devices) {
-    const g = d.consoleName || "Console";
+    const g = groupName(d);
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(d);
   }
@@ -297,13 +297,31 @@ async function saveDevices(list) {
 }
 
 // ---------- the … menu ----------
+const groupName = (d) => d.consoleName || "Console";
+// The list with device i moved one place (step -1: up, 1: down) within its group, or its whole group
+// moved past the next one; null when there is nowhere to move to. (order.go does this for Windows.)
+function moved(list, i, step, whole) {
+  const byName = new Map();
+  for (const d of list) byName.set(groupName(d), [...(byName.get(groupName(d)) || []), d]);
+  const groups = [...byName.values()];
+  const g = byName.get(groupName(list[i]));
+  const arr = whole ? groups : g;
+  const at = arr.indexOf(whole ? g : list[i]), to = at + step;
+  if (to < 0 || to >= arr.length) return null;
+  [arr[at], arr[to]] = [arr[to], arr[at]];
+  return groups.flat();
+}
 function openMenu(btn, id) {
   const m = $("menu");
   const i = state.devices.findIndex((d) => d.id === id);
   const d = state.devices[i];
+  const moves = { up: [-1, false], down: [1, false], gup: [-1, true], gdown: [1, true] };
+  const moveBtn = (k, label) => moved(state.devices, i, ...moves[k]) ? `<button data-m="${k}">${esc(label)}</button>` : "";
   m.innerHTML = `
-    ${i > 0 ? `<button data-m="up">Move up</button>` : ""}
-    ${i < state.devices.length - 1 ? `<button data-m="down">Move down</button>` : ""}
+    ${moveBtn("up", "Move up")}
+    ${moveBtn("down", "Move down")}
+    ${moveBtn("gup", "Move " + groupName(d) + " group up")}
+    ${moveBtn("gdown", "Move " + groupName(d) + " group down")}
     ${state.rdp ? `<button data-m="rdp">${d.rdp ? "Edit Remote Desktop details…" : "Set up Remote Desktop…"}</button>` : ""}
     <button data-m="copy">Copy MAC address</button>
     <hr><button data-m="remove" class="danger">Remove from this list</button>`;
@@ -317,8 +335,11 @@ function openMenu(btn, id) {
     if (!a) return;
     closeMenu();
     const list = state.devices.slice();
-    if (a === "up") { [list[i - 1], list[i]] = [list[i], list[i - 1]]; await saveDevices(list); }
-    else if (a === "down") { [list[i + 1], list[i]] = [list[i], list[i + 1]]; await saveDevices(list); }
+    if (moves[a]) { // the list may have been refreshed since the menu opened
+      const at = list.findIndex((x) => x.id === id);
+      const next = at < 0 ? null : moved(list, at, ...moves[a]);
+      if (next) await saveDevices(next);
+    }
     else if (a === "rdp") openRDP(id);
     else if (a === "remove") { list.splice(i, 1); await saveDevices(list); toast(d.name + " removed. Add it back with Add devices."); }
     else if (a === "copy") {
@@ -560,10 +581,17 @@ document.addEventListener("click", (ev) => {
   }
 });
 
-// ---------- Remote Desktop (Windows app) ----------
+// ---------- Remote Desktop (Windows and Android apps) ----------
 // The monitor button connects straight away once a PC has its details; the details are set up and
 // changed from the … menu (or the monitor button, the first time).
 let rdpId = null, rdpData = null;
+if (platform() === "android") { // opens in Windows App, which asks for the password itself
+  $("rdpHelp").innerHTML = "Opens the PC in Microsoft's <b>Windows App</b> (free on Google Play). The PC needs Remote Desktop switched on (Windows Pro or higher) and a way to reach it from here.";
+  $("rdpPassBox").hidden = true;
+  $("rdpNote").textContent = "Windows App asks for the password when it connects. Uniwake doesn't ask for it or keep it.";
+}
+// Android: the activity found no app for Remote Desktop links.
+window.__rdpMissing = () => toast("Install Windows App from Google Play, then tap the monitor button again.", true);
 const rdpBusy = new Set();
 function rdpErr(m) { $("rdpErr").textContent = m || ""; $("rdpErr").hidden = !m; }
 async function openRDP(id) {
@@ -613,7 +641,7 @@ $("rdpForm").onsubmit = async (ev) => {
     const r = await api("rdp", { action: "save", id: rdpId, host: $("rdpHost").value, port: $("rdpPort").value, user: $("rdpUser").value, password: $("rdpBlank").checked ? "" : $("rdpPass").value, blank: $("rdpBlank").checked });
     $("rdpPass").value = "";
     $("rdpDlg").hidden = true;
-    toast("Saved. Click the monitor button to connect to " + r.rdp.address + ".");
+    toast("Saved. " + (platform() === "android" ? "Tap" : "Click") + " the monitor button to connect to " + r.rdp.address + ".");
     load();
   } catch (e) { rdpErr(e.message); }
   $("rdpSave").disabled = false;

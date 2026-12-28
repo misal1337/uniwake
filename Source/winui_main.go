@@ -330,6 +330,14 @@ func (u *ui) drawEmpty(y0, y1 float32, keyOK bool) {
 	u.button("empty", W/2-bw/2, cy+u.d(112), bw, u.d(32), label, btnAccent, true, click)
 }
 
+// group is the name of the group a device is shown in: its console's.
+func (d uiDevice) group() string {
+	if d.ConsoleName == "" {
+		return "Console"
+	}
+	return d.ConsoleName
+}
+
 // drawDevices draws the groups from y and returns where they end.
 func (u *ui) drawDevices(y, clipTop, clipBottom float32) float32 {
 	g, p := &u.g, u.p
@@ -342,10 +350,7 @@ func (u *ui) drawDevices(y, clipTop, clipBottom float32) float32 {
 	var groups []*group
 	byName := map[string]*group{}
 	for _, d := range u.st.Devices {
-		n := d.ConsoleName
-		if n == "" {
-			n = "Console"
-		}
+		n := d.group()
 		gr := byName[n]
 		if gr == nil {
 			gr = &group{name: n, console: d.Console}

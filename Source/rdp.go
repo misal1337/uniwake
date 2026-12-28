@@ -1,9 +1,10 @@
 package main
 
-// Remote Desktop (Windows app only): per device, an address (Tailscale IP, static IP or DDNS name),
-// a port, a user name and a password. The password is kept encrypted (DPAPI on Windows) and never
-// goes back to the page. Connect hands the login to Windows (Credential Manager, the entry Remote
-// Desktop Connection itself reads) and starts mstsc.exe; see rdp_windows.go.
+// Remote Desktop (Windows and Android apps): per device, an address (Tailscale IP, static IP or DDNS
+// name), a port, a user name and, on Windows, a password. The password is kept encrypted (DPAPI) and
+// never goes back to the page. On Windows, Connect hands the login to Credential Manager (the entry
+// Remote Desktop Connection itself reads) and starts mstsc.exe; see rdp_windows.go. On Android it
+// opens a Remote Desktop app, which asks for the password itself; see rdp_androidapp.go.
 
 import (
 	"errors"
@@ -88,7 +89,7 @@ func (s *server) apiRDP(_ http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	if !rdpSupported {
-		return nil, errors.New("Remote Desktop is only in the Windows app")
+		return nil, errors.New("Remote Desktop is only in the Windows and Android apps")
 	}
 	c := loadConfig()
 	known := false
@@ -119,6 +120,9 @@ func (s *server) apiRDP(_ http.ResponseWriter, r *http.Request) (any, error) {
 			}
 		}
 		user := strings.TrimSpace(in.User)
+		if androidApp { // the Remote Desktop app keeps the login
+			in.Password, in.Blank = "", false
+		}
 		if len(user) > 256 || len(in.Password) > 512 {
 			return nil, errors.New("the user name or password is too long")
 		}
@@ -170,7 +174,7 @@ func (s *server) apiRDP(_ http.ResponseWriter, r *http.Request) (any, error) {
 		// same address its "Remember me" keeps only the last one, and each switch asks again. Uniwake
 		// keeps one per PC and hands Windows the right one, so such a PC needs its password here.
 		other := ""
-		if pass == "" && !e.Blank && e.User != "" {
+		if pass == "" && !e.Blank && e.User != "" && !androidApp {
 			other = sharesAddress(c, in.ID, e.Host)
 		}
 		if other != "" && in.Ask == "1" {
