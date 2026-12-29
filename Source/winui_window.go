@@ -571,6 +571,11 @@ func wndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 		u.sizing = true
 	case wmExitSizeMove:
 		u.endSizing()
+	case wmMove:
+		u.moveFlyouts()
+	case wmAppFlyouts:
+		u.syncFlyouts()
+		return 0
 	case wmAppFit:
 		u.fitWindow()
 		return 0

@@ -178,30 +178,14 @@ func (u *ui) popup(id string, items []menuItem, width float32, below bool, bx, b
 	}
 	y = max(wa.top, min(y, wa.bottom-h))
 
-	if menuClass == nil {
-		inst, _, _ := pGetModuleHandle.Call(0)
-		menuClass, _ = windows.UTF16PtrFromString("UniwakeMenu")
-		wc := wndClassEx{proc: menuProcPtr, inst: inst, cursor: u.cursors[0], className: menuClass}
-		wc.size = uint32(unsafe.Sizeof(wc))
-		pRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc)))
-	}
 	u.menu = m
-	const wsPopup, exToolWindow, exNoActivate = 0x80000000, 0x00000080, 0x08000000
-	hw, _, _ := pCreateWindowEx.Call(exToolWindow|exNoActivate, uintptr(unsafe.Pointer(menuClass)), 0, wsPopup,
-		uintptr(x), uintptr(y), uintptr(w), uintptr(h), u.hwnd, 0, 0, 0)
+	hw := u.newFlyout(&menuClass, "UniwakeMenu", menuProcPtr, x, y, w, h, 2)
 	if hw == 0 {
 		u.menu = nil
 		return
 	}
 	m.hwnd = hw
-	dark := int32(0)
-	if u.dark {
-		dark = 1
-	}
-	corner := int32(3) // small round corners, with Windows' own border and shadow, like its menus
-	pDwmSetWindowAttr.Call(hw, 20, uintptr(unsafe.Pointer(&dark)), 4)
-	pDwmSetWindowAttr.Call(hw, 33, uintptr(unsafe.Pointer(&corner)), 4)
-	pShowWindow.Call(hw, 4) // SW_SHOWNOACTIVATE
+	showFlyout(hw)
 	u.setHover("")
 	u.invalidate()
 }
@@ -279,20 +263,12 @@ func (u *ui) menuItemAt(y float32) int {
 	return -1
 }
 
-// paintMenu draws the popup with its own render target (the drawing helpers work on u.g, so it
-// stands in for the window's while the menu is drawn).
 func (u *ui) paintMenu(hdc uintptr) {
-	m := u.menu
-	u.mg.setScale(u.g.scale)
-	u.mg.resize(m.w, m.h)
-	saved := u.g
-	u.g = u.mg
-	defer func() { u.mg, u.g = u.g, saved }()
-	p := u.p
-	g := &u.g
-	if !g.begin(p.dialog) {
-		return
-	}
+	u.onFlyout(hdc, u.menu.w, u.menu.h, u.drawMenu)
+}
+
+func (u *ui) drawMenu() {
+	m, p, g := u.menu, u.p, &u.g
 	W := float32(m.w)
 	tops, hs, _ := u.menuRows(m.items)
 	for k, it := range m.items {
@@ -321,16 +297,20 @@ func (u *ui) paintMenu(hdc uintptr) {
 		}
 		g.text(it.label, fBody, u.d(16), y, lw, h, c, textOpts{vcenter: true, ellipsis: true})
 	}
-	g.end(hdc)
 }
 
 func menuProc(hwnd, message, wParam, lParam uintptr) uintptr {
+	if message == wmNCCalcSizeMsg {
+		return 0 // all of it is ours, no caption
+	}
 	if u == nil || u.menu == nil || u.menu.hwnd != hwnd {
 		r, _, _ := pDefWindowProc.Call(hwnd, message, wParam, lParam)
 		return r
 	}
 	m := u.menu
 	switch message {
+	case wmNCActivateMsg:
+		return flyoutActive(hwnd)
 	case wmMouseActivate:
 		return 3 // MA_NOACTIVATE: the main window keeps the focus
 	case wmMouseMove:

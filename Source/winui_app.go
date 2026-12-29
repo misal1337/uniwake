@@ -210,6 +210,8 @@ type ui struct {
 
 	dialog   string // "", "add", "key", "look", "upd", "rdp", "rdpbak", "info"
 	menu     *menuState
+	toastW   flyWindow // the message at the bottom and the tooltip (winui_flyout.go)
+	tipW     flyWindow
 	toast    string
 	toastBad bool
 	toastAt  time.Time
@@ -609,6 +611,7 @@ func (u *ui) mouseLeave() {
 
 func (u *ui) mouseDown(x, y float32, double bool) {
 	u.focusVisible = false
+	u.toast = ""       // a click puts the message away
 	if u.menu != nil { // a click anywhere else closes the … menu (and does nothing more)
 		u.closeMenu()
 		return
@@ -938,6 +941,7 @@ func (u *ui) paint(hdc uintptr) {
 	u.drawCaption()
 	u.g.end(hdc)
 	u.checkFit()
+	u.checkFlyouts()
 
 	if u.animating != u.animOn {
 		if u.animating {

@@ -641,6 +641,7 @@ func (u *ui) shadow(x, y, w, h, rad float32) {
 }
 
 func (u *ui) drawToast() {
+	u.toastW.want = flyText{}
 	if u.toast == "" {
 		return
 	}
@@ -651,19 +652,17 @@ func (u *ui) drawToast() {
 	g, p := &u.g, u.p
 	W, H := float32(g.w), float32(g.h)
 	tw, th := g.measure(u.toast, fBody, W-u.d(72), true)
-	bw, bh := tw+u.d(32), th+u.d(20)
-	x, y := (W-bw)/2, H-u.d(40)-bh
-	u.shadow(x, y, bw, bh, u.d(8))
-	g.fillRound(x, y, bw, bh, u.d(8), p.dialog)
-	g.strokeRound(x, y, bw, bh, u.d(8), u.d(1), p.ctlStroke)
+	bw, bh := tw+u.d(34), th+u.d(22)
 	c := p.text
 	if u.toastBad {
 		c = p.bad
 	}
-	g.text(u.toast, fBody, x+u.d(16), y+u.d(10), tw+u.d(2), th+u.d(2), c, textOpts{wrap: true, align: 1})
+	u.toastW.want = flyText{text: u.toast, font: fBody, color: c, center: true, padX: u.d(16), padY: u.d(10), corner: 2,
+		x: int32((W - bw) / 2), y: int32(H - u.d(40) - bh), w: int32(bw + .5), h: int32(bh + .5), dark: u.dark, backdrop: backdropOf(loadConfigCached())}
 }
 
 func (u *ui) drawTip() {
+	u.tipW.want = flyText{}
 	if !u.tipShown || u.tip == "" || u.menu != nil {
 		return
 	}
@@ -674,16 +673,15 @@ func (u *ui) drawTip() {
 	g, p := &u.g, u.p
 	W := float32(g.w)
 	tw, th := g.measure(u.tip, fSmall, u.d(260), true)
-	bw, bh := tw+u.d(16), th+u.d(10)
+	bw, bh := tw+u.d(18), th+u.d(12)
 	x := h.x + h.w/2 - bw/2
 	y := h.y + h.h + u.d(6)
 	if y+bh > float32(g.h)-u.d(4) {
 		y = h.y - bh - u.d(6)
 	}
 	x = float32(math.Max(float64(u.d(4)), math.Min(float64(x), float64(W-bw-u.d(4)))))
-	g.fillRound(x, y, bw, bh, u.d(4), p.dialog)
-	g.strokeRound(x, y, bw, bh, u.d(4), u.d(1), p.ctlStroke)
-	g.text(u.tip, fSmall, x+u.d(8), y+u.d(5), tw+u.d(2), th+u.d(2), p.text, textOpts{wrap: true})
+	u.tipW.want = flyText{text: u.tip, font: fSmall, color: p.text, padX: u.d(8), padY: u.d(5), corner: 3,
+		x: int32(x), y: int32(y), w: int32(bw + .5), h: int32(bh + .5), dark: u.dark, backdrop: backdropOf(loadConfigCached())}
 }
 
 // drawCaption draws the minimise, maximise and close buttons (Windows treats them as its own).
