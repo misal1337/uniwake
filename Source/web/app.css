@@ -230,6 +230,7 @@ html[data-os="darwin"] .dev .btn.wakebtn { width: 84px; }
   background: var(--card); border: 1px solid var(--card-stroke); border-left: 4px solid var(--warn); }
 .banner.bad { border-left-color: var(--bad); }
 .banner .spacer { flex: 1; }
+.banner .btn { flex: none; }
 
 .foot { display: flex; justify-content: space-between; padding: 4px 16px 8px; font-size: var(--fs-small); color: var(--text3); }
 
@@ -456,7 +457,51 @@ html[data-os="android"] .bar > .spacer { display: none; }
 .dev .rdpbtn:not(.set) { color: var(--text3); }
 .dev .rdpbtn.set { color: var(--accent); }
 .rdpport { width: 84px; flex: none; }
+/* a PC's ways to connect: tabs in the details, name and address in the monitor button's menu */
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
+.tabs button { height: 28px; max-width: 100%; padding: 0 12px; border: 1px solid var(--ctl-stroke); border-radius: 14px; background: var(--ctl); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabs button:hover { background: var(--ctl-hover); }
+.tabs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.menu { max-width: calc(100vw - 16px); }
+.menu button.way { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.menu button.way span { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu button.way small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); font-size: var(--fs-small); }
+html[data-os="android"] .tabs { gap: 8px; margin: 12px 0 8px; }
+html[data-os="android"] .tabs button { height: 40px; padding: 0 16px; border-radius: 20px; }
 .row .field:not(.rdpport):not([type="date"]) { flex: 1; min-width: 0; }
 /* a console whose checks are spaced out (or rate-limited by UniFi) */
 .limitnote { margin: 0 4px 8px; padding: 8px 12px; border-radius: var(--r-card); background: var(--card); border: 1px solid var(--card-stroke); border-left: 3px solid var(--warn); font-size: var(--fs-small); color: var(--text2); }
 .limitnote.bad { border-left-color: var(--bad); }
+/* Android: the Remote Desktop display choices open the system's own list. */
+select.field { color: var(--text); font: inherit; }
+html[data-os="android"] select.field { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--text2) 50%), linear-gradient(-45deg, transparent 50%, var(--text2) 50%); background-size: 6px 6px; background-position: calc(100% - 19px) 23px, calc(100% - 13px) 23px; background-repeat: no-repeat; padding-right: 36px; }
+html[data-os="android"] select.field option { background: var(--dialog); color: var(--text); }
+/* a checkbox with its text; on Android a row with a switch */
+.opt { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+html[data-os="android"] .opt { flex-direction: row-reverse; justify-content: space-between; gap: 16px; min-height: 56px; margin-top: 8px; font-size: 16px; color: var(--text); }
+html[data-os="android"] .opt input { appearance: none; flex: none; position: relative; width: 52px; height: 32px; margin: 0; border-radius: 16px; border: 2px solid var(--text3); background: transparent; transition: background 120ms; }
+html[data-os="android"] .opt input::before { content: ""; position: absolute; left: 6px; top: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--text3); transition: transform 120ms; }
+html[data-os="android"] .opt input:checked { background: var(--accent); border-color: var(--accent); }
+html[data-os="android"] .opt input:checked::before { background: var(--dialog); transform: translateX(20px) scale(1.5); }
+/* Android: outlined fields with the label set into the top edge */
+html[data-os="android"] .lbl:has(+ .field, + .row) { position: relative; z-index: 1; width: fit-content; max-width: calc(100% - 24px); margin: 16px 0 -9px 12px; padding: 0 4px; background: var(--dialog); font-size: 12px; line-height: 18px; color: var(--text2); }
+html[data-os="android"] .lbl:has(+ .field:focus, + .row .field:first-child:focus) { color: var(--accent); }
+html[data-os="android"] .dialog .field { background-color: transparent; }
+html[data-os="android"] .field:focus-visible { outline: 0; }
+html[data-os="android"] .field.mono { font-family: inherit; }
+/* "Add devices" with its plus sign, only here */
+#addBtn svg { display: none; }
+html[data-os="android"] #addBtn { display: inline-flex; align-items: center; gap: 12px; padding: 0 20px 0 16px; }
+html[data-os="android"] #addBtn svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+html[data-os="android"] .btn[data-act="more"] svg { transform: rotate(90deg); }
+html[data-os="android"] .menu { border-radius: 12px; }
+/* phones: the Remote Desktop details fill the screen, so the keyboard leaves room for them */
+@media (max-width: 599px) {
+  html[data-os="android"] .scrim:has(#rdpForm) { padding: 0; }
+  html[data-os="android"] #rdpForm { width: 100%; height: 100%; border-radius: 0; }
+}
+/* Android: the status may take more lines instead of being cut off */
+html[data-os="android"] .dev .dsub { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+html[data-os="android"] .dev { gap: 6px; }
+html[data-os="android"] .dev .dicon { margin-right: 8px; }
+.lic { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; line-height: 1.45; user-select: text; -webkit-user-select: text; }

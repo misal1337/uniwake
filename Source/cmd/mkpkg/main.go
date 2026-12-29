@@ -91,8 +91,14 @@ func makeAPK(resAPK, dex, libDir, out string) error {
 	}
 	for _, a := range abis {
 		if a.IsDir() {
-			if err := add("lib/"+a.Name()+"/libuniwake.so", filepath.Join(libDir, a.Name(), "libuniwake.so")); err != nil {
+			libs, err := filepath.Glob(filepath.Join(libDir, a.Name(), "*.so"))
+			if err != nil {
 				return err
+			}
+			for _, l := range libs {
+				if err := add("lib/"+a.Name()+"/"+filepath.Base(l), l); err != nil {
+					return err
+				}
 			}
 		}
 	}

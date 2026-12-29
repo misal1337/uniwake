@@ -779,43 +779,63 @@ func (u *ui) installUpdate() {
 
 // ---- Remote Desktop ----
 
-// The monitor button on a row connects straight away once a PC has its details; the details are
-// set up and changed from the row's … menu (or the monitor button, the first time).
+// The monitor button on a row connects straight away once a PC has its details, or asks which way when
+// it has several (openWays); the details are set up and changed from the row's … menu (or the monitor
+// button, the first time). The dialog edits all of the PC's ways at once and Save keeps them together.
 
-type rdpState struct {
-	id                     string
-	data                   *rdpView // the saved details, nil when there are none yet
-	loading, busy          bool
-	host, port, user, pass field
-	err                    string
-	forgetArmed            time.Time
-	ask                    string    // the other PC on the same address, when connect asked for this one's password
-	connect                *uiDevice // connect to it once saved
-	blank                  bool      // the account has no password
+type rdpWay struct {
+	from                         int // the saved way it is, or was copied from (its password is kept); -1: none
+	name, host, port, user, pass field
+	blank                        bool // the account has no password
 }
 
-func (u *ui) openRDP(id string) {
+func (w *rdpWay) label() string {
+	return RDPEntry{Name: cleanWayName(w.name.String()), Host: w.host.String()}.label()
+}
+
+type rdpState struct {
+	id            string
+	set           bool // there are saved details
+	ways          []*rdpWay
+	cur           int // the way shown
+	loading, busy bool
+	err           string
+	forgetArmed   time.Time
+	ask           string    // the other PC on the same address, when connect asked for this one's password
+	connect       *uiDevice // connect to it once saved
+}
+
+func (u *ui) openRDP(id string) { u.openRDPWay(id, 0) }
+
+func (u *ui) openRDPWay(id string, way int) {
 	u.rdp = rdpState{id: id, loading: true}
 	u.openDialog("rdp")
 	var r struct {
-		Set bool    `json:"set"`
-		RDP rdpView `json:"rdp"`
+		Set  bool      `json:"set"`
+		Ways []rdpView `json:"ways"`
 	}
 	u.async(func() error {
 		_, err := u.call("rdp", map[string]string{"action": "get", "id": id}, &r)
 		return err
 	}, func(err error) {
-		u.rdp.loading = false
+		s := &u.rdp
+		s.loading = false
+		s.set = r.Set
+		for i, v := range r.Ways {
+			s.ways = append(s.ways, u.rdpWayFrom(i, v))
+		}
+		if len(s.ways) == 0 {
+			s.ways = []*rdpWay{u.newRDPWay()}
+		}
+		if way < len(s.ways) {
+			s.cur = way
+		}
 		if err != nil {
-			u.rdp.err = err.Error()
+			s.err = err.Error()
 			return
 		}
-		if r.Set {
-			v := r.RDP
-			u.rdp.data = &v
-		}
-		u.rdpEdit()
-		if u.rdp.ask != "" {
+		u.focus = "rdphost"
+		if s.ask != "" {
 			u.focus = "rdppass"
 		}
 	})
@@ -823,41 +843,83 @@ func (u *ui) openRDP(id string) {
 
 // askRDPPassword opens the details of a PC that shares its address with another, at its password, and
 // connects once it's saved.
-func (u *ui) askRDPPassword(d uiDevice, other string) {
-	u.openRDP(d.ID)
+func (u *ui) askRDPPassword(d uiDevice, way int, other string) {
+	u.openRDPWay(d.ID, way)
 	u.rdp.ask, u.rdp.connect = other, &d
 }
 
-func (u *ui) rdpEdit() {
-	s := &u.rdp
-	s.err = ""
-	s.host = field{mono: true, placeholder: "100.64.0.10 or pc.example.com", max: 253, onEnter: u.rdpSave}
-	s.port = field{mono: true, placeholder: "3389", max: 5, onEnter: u.rdpSave}
-	s.user = field{placeholder: `name, PC\name or you@outlook.com`, max: 256, onEnter: u.rdpSave}
-	s.pass = field{password: true, max: 512, onEnter: u.rdpSave}
-	if d := s.data; d != nil {
-		s.host.set(d.Host)
-		if d.Port != 3389 {
-			s.port.set(fmt.Sprint(d.Port))
-		}
-		s.user.set(d.User)
-		s.blank = d.Blank
-		if d.HasPassword {
-			s.pass.placeholder = "Saved: leave empty to keep it"
-		}
+func (u *ui) newRDPWay() *rdpWay {
+	return &rdpWay{
+		from: -1,
+		name: field{max: 24, onEnter: u.rdpSave},
+		host: field{mono: true, placeholder: "100.64.0.10 or pc.example.com", max: 253, onEnter: u.rdpSave},
+		port: field{mono: true, placeholder: "3389", max: 5, onEnter: u.rdpSave},
+		user: field{placeholder: `name, PC\name or you@outlook.com`, max: 256, onEnter: u.rdpSave},
+		pass: field{password: true, max: 512, onEnter: u.rdpSave},
 	}
+}
+
+func (u *ui) rdpWayFrom(i int, v rdpView) *rdpWay {
+	w := u.newRDPWay()
+	w.from = i
+	w.name.set(v.Name)
+	w.host.set(v.Host)
+	if v.Port != 3389 {
+		w.port.set(fmt.Sprint(v.Port))
+	}
+	w.user.set(v.User)
+	w.blank = v.Blank
+	if v.HasPassword {
+		w.pass.placeholder = "Saved: leave empty to keep it"
+	}
+	return w
+}
+
+// rdpAddWay adds a way with the login of the one shown (it's the same PC), for another address.
+func (u *ui) rdpAddWay() {
+	s := &u.rdp
+	if s.busy || len(s.ways) >= maxRDPWays {
+		return
+	}
+	o, w := s.ways[s.cur], u.newRDPWay()
+	w.from, w.blank = o.from, o.blank
+	w.user.set(o.user.String())
+	w.pass.set(o.pass.String())
+	if o.pass.placeholder != "" {
+		w.pass.placeholder = "Same as " + o.label() + ": leave empty to use it"
+	}
+	s.ways = append(s.ways, w)
+	s.cur, s.err = len(s.ways)-1, ""
 	u.focus = "rdphost"
+}
+
+// rdpRemoveWay takes the way shown out of the dialog; Save makes it final.
+func (u *ui) rdpRemoveWay() {
+	s := &u.rdp
+	if s.busy || len(s.ways) < 2 {
+		return
+	}
+	s.ways = append(s.ways[:s.cur:s.cur], s.ways[s.cur+1:]...)
+	s.cur, s.err = min(s.cur, len(s.ways)-1), ""
+	u.focus = ""
 }
 
 func (u *ui) rdpSave() {
 	s := &u.rdp
+	if s.busy || s.loading {
+		return
+	}
 	s.busy, s.err = true, ""
-	in := map[string]any{"action": "save", "id": s.id, "host": s.host.String(), "port": s.port.String(), "user": s.user.String(), "password": s.pass.String(), "blank": s.blank}
+	in := make([]rdpWayIn, len(s.ways))
+	for i, w := range s.ways {
+		in[i] = rdpWayIn{From: w.from, Name: w.name.String(), Host: w.host.String(), Port: w.port.String(), User: w.user.String(), Password: w.pass.String(), Blank: w.blank}
+	}
+	id, cur := s.id, s.cur
 	var r struct {
-		RDP rdpView `json:"rdp"`
+		Ways []rdpView `json:"ways"`
 	}
 	u.async(func() error {
-		_, err := u.call("rdp", in, &r)
+		_, err := u.call("rdp", map[string]any{"action": "save", "id": id, "ways": in}, &r)
 		return err
 	}, func(err error) {
 		s.busy = false
@@ -865,21 +927,34 @@ func (u *ui) rdpSave() {
 			s.err = err.Error()
 			return
 		}
-		s.pass.set("")
+		for _, w := range s.ways {
+			w.pass.set("")
+		}
 		u.dialog, u.focus = "", ""
 		u.loadState()
 		if d := s.connect; d != nil {
 			s.connect = nil
-			d.RDP = r.RDP.Address
-			u.rdpConnect(*d)
+			d.RDPWays = nil
+			for _, v := range r.Ways {
+				d.RDPWays = append(d.RDPWays, wayRef{v.Label, v.Address})
+			}
+			u.rdpConnect(*d, cur)
 			return
 		}
-		u.showToast("Saved. Click the monitor button to connect to "+r.RDP.Address+".", false)
+		if len(r.Ways) > 1 {
+			u.showToast(fmt.Sprintf("Saved. Click the monitor button to choose between the %d ways to connect.", len(r.Ways)), false)
+			return
+		}
+		u.showToast("Saved. Click the monitor button to connect to "+r.Ways[0].Address+".", false)
 	})
 }
 
-// rdpConnect starts Remote Desktop to a PC whose details are saved.
-func (u *ui) rdpConnect(d uiDevice) {
+// rdpConnect starts Remote Desktop to a PC whose details are saved, one of its ways.
+func (u *ui) rdpConnect(d uiDevice, way int) {
+	to := d.RDP
+	if way < len(d.RDPWays) {
+		to = d.RDPWays[way].Address
+	}
 	u.rdpBusy[d.ID] = true
 	var r struct {
 		Note         string `json:"note"`
@@ -887,7 +962,7 @@ func (u *ui) rdpConnect(d uiDevice) {
 		Other        string `json:"other"`
 	}
 	u.async(func() error {
-		_, err := u.call("rdp", map[string]string{"action": "connect", "id": d.ID, "ask": "1"}, &r)
+		_, err := u.call("rdp", map[string]any{"action": "connect", "id": d.ID, "way": way, "ask": "1"}, &r)
 		return err
 	}, func(err error) {
 		delete(u.rdpBusy, d.ID)
@@ -895,13 +970,13 @@ func (u *ui) rdpConnect(d uiDevice) {
 		case err != nil:
 			u.showToast(err.Error(), true)
 		case r.NeedPassword:
-			u.askRDPPassword(d, r.Other)
+			u.askRDPPassword(d, way, r.Other)
 		case r.Note != "":
-			u.showToast("Opening Remote Desktop to "+d.RDP+"… "+r.Note, false)
+			u.showToast("Opening Remote Desktop to "+to+"… "+r.Note, false)
 		case d.Known && !d.Online:
-			u.showToast("Opening Remote Desktop to "+d.RDP+"… UniFi sees this PC as offline: wake it first if it doesn't connect.", false)
+			u.showToast("Opening Remote Desktop to "+to+"… UniFi sees this PC as offline: wake it first if it doesn't connect.", false)
 		default:
-			u.showToast("Opening Remote Desktop to "+d.RDP+"…", false)
+			u.showToast("Opening Remote Desktop to "+to+"…", false)
 		}
 	})
 }
@@ -941,7 +1016,9 @@ func (u *ui) drawRDP() {
 	if s.loading {
 		right = []btnSpec{cancel}
 	} else {
-		if s.data != nil {
+		if len(s.ways) > 1 {
+			left = []btnSpec{{"rdpremove", "Remove " + s.ways[s.cur].label(), btnDanger, !s.busy, u.rdpRemoveWay}}
+		} else if s.set {
 			label := "Forget"
 			if time.Since(s.forgetArmed) < 4*time.Second {
 				label = "Click again to forget"
@@ -968,27 +1045,36 @@ func (u *ui) drawRDP() {
 					y += u.para([]textRun{bold(s.ask), plain(" uses the same address, and Windows remembers only one password per address, so its "), bold("Remember me"), plain(" can't keep both. Enter this PC's password once, or tick "), bold("This account has no password"), plain(": Uniwake keeps the login for each PC and signs in directly from now on.")}, fBody, x, y, w, p.text) + u.d(14)
 				}
 				y += u.para([]textRun{plain("Opens Windows' own "), bold("Remote Desktop Connection"), plain(". The PC needs Remote Desktop switched on (Windows Pro or higher) and a way to reach it from here.")}, fBody, x, y, w, p.text2) + u.d(14)
+				w1 := s.ways[s.cur]
+				y += u.rdpWayTabs(x, y, w) + u.d(12)
+				y += u.label("Name", x, y, w)
+				w1.name.placeholder = "DDNS, LAN, Tailscale…"
+				if l := autoLabel(w1.host.String()); l != "New" {
+					w1.name.placeholder = l
+				}
+				u.textField("rdpname", &w1.name, x, y, w, u.d(32))
+				y += u.d(44)
 				y += u.label("Address: Tailscale IP, static IP or DDNS name", x, y, w)
 				pw := u.d(84)
-				u.textField("rdphost", &s.host, x, y, w-pw-u.d(8), u.d(32))
-				u.textField("rdpport", &s.port, x+w-pw, y, pw, u.d(32))
+				u.textField("rdphost", &w1.host, x, y, w-pw-u.d(8), u.d(32))
+				u.textField("rdpport", &w1.port, x+w-pw, y, pw, u.d(32))
 				y += u.d(44)
 				y += u.label("User name", x, y, w)
-				u.textField("rdpuser", &s.user, x, y, w, u.d(32))
+				u.textField("rdpuser", &w1.user, x, y, w, u.d(32))
 				y += u.d(44)
-				if !s.blank {
+				if !w1.blank {
 					y += u.label("Password", x, y, w)
-					u.textField("rdppass", &s.pass, x, y, w, u.d(32))
+					u.textField("rdppass", &w1.pass, x, y, w, u.d(32))
 					y += u.d(42)
 				}
 				// No password: the account signs in with an empty one (Windows' own Remember me keeps only
 				// one login per address, so Uniwake hands it this one before each connection).
-				u.checkbox(x, y+u.d(1), s.blank)
+				u.checkbox(x, y+u.d(1), w1.blank)
 				u.g.text("This account has no password", fBody, x+u.d(28), y, w-u.d(28), u.d(20), p.text, textOpts{})
 				u.addHit(hit{id: "rdpblank", x: x, y: y - u.d(4), w: w, h: u.d(28), click: func() {
-					s.blank = !s.blank
-					if s.blank {
-						s.pass.set("")
+					w1.blank = !w1.blank
+					if w1.blank {
+						w1.pass.set("")
 						u.focus = ""
 					} else {
 						u.focus = "rdppass"
@@ -997,7 +1083,7 @@ func (u *ui) drawRDP() {
 				u.focusable("rdpblank")
 				u.focusRing("rdpblank", x-u.d(4), y-u.d(4), w+u.d(8), u.d(28), u.d(4))
 				y += u.d(32)
-				if s.blank {
+				if w1.blank {
 					y += u.para([]textRun{plain("When you connect, Uniwake gives Windows this user name with an empty password, so Remote Desktop signs in without asking.")}, fSmall, x, y, w, p.text2)
 				} else {
 					y += u.para([]textRun{plain("The password is saved encrypted for your Windows account (DPAPI) and never shown again. When you connect, it is handed to Windows' Credential Manager for Remote Desktop.")}, fSmall, x, y, w, p.text2)
@@ -1012,6 +1098,47 @@ func (u *ui) drawRDP() {
 		left:  left,
 		right: right,
 	})
+}
+
+// rdpWayTabs draws the PC's ways to connect as a row of buttons (wrapped when they need more room),
+// the one shown filled, with Add at the end; it returns the height.
+func (u *ui) rdpWayTabs(x, y, w float32) float32 {
+	p, s := u.p, &u.rdp
+	h, gap := u.d(28), u.d(6)
+	cx, cy := x, y
+	tab := func(id, label string, on bool, click func()) {
+		tw, _ := u.g.measure(label, fBody, 10000, false)
+		tw = min(tw+u.d(24), w)
+		if cx > x && cx+tw > x+w {
+			cx, cy = x, cy+h+gap
+		}
+		bg, c := p.ctl, p.text
+		if on {
+			bg, c = p.accent, p.onAccent
+		} else if u.hover == id {
+			bg = p.ctlHover
+		}
+		u.g.fillRound(cx, cy, tw, h, h/2, bg)
+		if !on {
+			u.g.strokeRound(cx, cy, tw, h, h/2, u.d(1), p.ctlStroke)
+		}
+		u.g.text(label, fBody, cx, cy, tw, h, c, textOpts{align: 1, vcenter: true, ellipsis: true})
+		u.addHit(hit{id: id, x: cx, y: cy, w: tw, h: h, click: click})
+		u.focusable(id)
+		u.focusRing(id, cx, cy, tw, h, h/2)
+		cx += tw + gap
+	}
+	for i, way := range s.ways {
+		tab(fmt.Sprintf("rdpway/%d", i), way.label(), i == s.cur, func() { s.cur = i })
+	}
+	if len(s.ways) < maxRDPWays {
+		label := "+ Add"
+		if len(s.ways) == 1 {
+			label = "+ Add another way to connect"
+		}
+		tab("rdpwayadd", label, false, u.rdpAddWay)
+	}
+	return cy + h - y
 }
 
 // ---- Remote Desktop backup ----

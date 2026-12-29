@@ -132,25 +132,26 @@ type palette struct {
 
 // uiState is the core's state, as the page gets it.
 type uiDevice struct {
-	ID          string `json:"id"`
-	Console     string `json:"console"`
-	ConsoleName string `json:"consoleName"`
-	Site        string `json:"site"`
-	MAC         string `json:"mac"`
-	Name        string `json:"name"`
-	Img         string `json:"img"`
-	Known       bool   `json:"known"`
-	Found       bool   `json:"found"`
-	Online      bool   `json:"online"`
-	Waking      bool   `json:"waking"`
-	CanWake     bool   `json:"canWake"`
-	IP          string `json:"ip"`
-	Error       string `json:"error"`
-	NetVer      string `json:"networkVersion"`
-	RDP         string `json:"rdp"`
-	Uptime      int64  `json:"uptime"`
-	LastSeen    int64  `json:"lastSeen"`
-	Connected   *bool  `json:"consoleConnected"`
+	ID          string   `json:"id"`
+	Console     string   `json:"console"`
+	ConsoleName string   `json:"consoleName"`
+	Site        string   `json:"site"`
+	MAC         string   `json:"mac"`
+	Name        string   `json:"name"`
+	Img         string   `json:"img"`
+	Known       bool     `json:"known"`
+	Found       bool     `json:"found"`
+	Online      bool     `json:"online"`
+	Waking      bool     `json:"waking"`
+	CanWake     bool     `json:"canWake"`
+	IP          string   `json:"ip"`
+	Error       string   `json:"error"`
+	NetVer      string   `json:"networkVersion"`
+	RDP         string   `json:"rdp"`
+	RDPWays     []wayRef `json:"rdpWays"`
+	Uptime      int64    `json:"uptime"`
+	LastSeen    int64    `json:"lastSeen"`
+	Connected   *bool    `json:"consoleConnected"`
 }
 type uiLimit struct {
 	Sites   int  `json:"sites"`
@@ -177,7 +178,7 @@ type ui struct {
 	handler http.Handler
 	hwnd    uintptr
 	g       gfx
-	mg      gfx // the … menu's popup window (winui_menu.go)
+	mg      gfx // the popup menus' window (winui_menu.go)
 	cursors [2]uintptr
 	cursor  int
 

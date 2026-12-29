@@ -1,4 +1,4 @@
-# Uniwake v2.2
+# Uniwake v2.3
 
 Wake wired PCs on any of your UniFi sites from anywhere: from home to the office and back, with no
 port forwarding and no VPN. Works on **Windows**, **macOS**, **Debian-based Linux** and **Android**
@@ -58,6 +58,11 @@ changed it), the **user name** and the **password**, then **Save**. After that t
 straight away: it opens Windows' own **Remote Desktop Connection** (`mstsc.exe`) and signs in for
 you. To change or remove the details, use **Edit Remote Desktop details…** in the row's **…** menu.
 
+- **Up to five ways to connect per PC**, say its DDNS name, its LAN address and its Tailscale address:
+  choose **+ Add another way to connect** in the details. Each has its own address, port and login and
+  a name you can change (until you do, Uniwake calls it DDNS, LAN, Tailscale or Public IP after its
+  address). With more than one, the button asks which to use; with one, it connects straight away.
+
 - The password is saved encrypted for your Windows account (DPAPI) and is never shown again. On
   Connect it is handed to Windows Credential Manager (as `TERMSRV/<address>`, the entry Remote
   Desktop Connection reads); it never appears on a command line or in a file. **Forget** removes it
@@ -79,11 +84,19 @@ you. To change or remove the details, use **Edit Remote Desktop details…** in 
 
 ### On Android
 
-The Android app has the same button. It opens the PC in Microsoft's **Windows App** (free on Google
-Play), or in another installed app that accepts `rdp://` links. Enter the address, port and user name
-once, from the monitor button or the row's **…** menu. Uniwake passes those on; the Remote Desktop app
-asks for the password itself, so Uniwake doesn't ask for it or keep it on Android. Remote Desktop
-backup is only in the Windows app.
+Phones and tablets have the same button, with **Remote Desktop built in**: the PC's desktop opens in
+Uniwake itself, no other app needed. It is [FreeRDP](https://github.com/FreeRDP/FreeRDP), the open
+source Remote Desktop client.
+
+- **Resolution and scaling** per way to connect: by default every pixel of the screen, drawn larger to
+  match. Both can also be changed during a session.
+- Pointer (touchpad) or direct touch, the on-screen keyboard, a hardware keyboard and mouse, a shared
+  clipboard for text, and an **admin session** (as `mstsc /admin`).
+- The login is saved encrypted with the Android Keystore, or typed in when you connect and remembered
+  if you want. The PC's certificate is checked against Android's own list, and you are asked about one
+  it doesn't know.
+- It needs a 64-bit (arm64) phone or tablet. There is no Remote Desktop on Android TV, and Remote
+  Desktop backup is only in the Windows app.
 
 ## Privacy
 
@@ -145,10 +158,10 @@ Download from the [Releases page](https://github.com/misal1337/uniwake/releases/
 | System | File | How |
 |---|---|---|
 | Windows 10/11 x64 | `Uniwake.exe` | Run it; nothing to install. Code-signed from v2.0. |
-| macOS 11+ (Apple silicon and Intel) | `Uniwake-2.2-macOS.zip` | Unzip and move **Uniwake** to Applications. It isn't notarised yet: the first time, right-click it and choose **Open**, or run `xattr -dr com.apple.quarantine "/Applications/Uniwake.app"`. |
-| Debian, Ubuntu, Linux Mint, Pop!_OS, elementary, Zorin, Kali, MX, Raspberry Pi OS (64-bit) … | `uniwake_2.2_amd64.deb` or `_arm64.deb` | `sudo apt install ./uniwake_2.2_amd64.deb` |
-| Any other Linux | `uniwake-2.2-linux-amd64.tar.gz` / `arm64` | Unpack and run `uniwake`. |
-| Android 12+ phones, tablets and Android TV (ARM 32/64-bit) | `Uniwake-2.2-android.apk` | Open the file on the device and allow installing from that app when Android asks. On a TV, copy it over with a file manager app or `adb install`. |
+| macOS 11+ (Apple silicon and Intel) | `Uniwake-2.3-macOS.zip` | Unzip and move **Uniwake** to Applications. It isn't notarised yet: the first time, right-click it and choose **Open**, or run `xattr -dr com.apple.quarantine "/Applications/Uniwake.app"`. |
+| Debian, Ubuntu, Linux Mint, Pop!_OS, elementary, Zorin, Kali, MX, Raspberry Pi OS (64-bit) … | `uniwake_2.3_amd64.deb` or `_arm64.deb` | `sudo apt install ./uniwake_2.3_amd64.deb` |
+| Any other Linux | `uniwake-2.3-linux-amd64.tar.gz` / `arm64` | Unpack and run `uniwake`. |
+| Android 12+ phones, tablets and Android TV (ARM 32/64-bit) | `Uniwake-2.3-android.apk` | Open the file on the device and allow installing from that app when Android asks. On a TV, copy it over with a file manager app or `adb install`. |
 
 The Linux, macOS and Android programs are static Go binaries, so they don't depend on the system's
 library versions.
@@ -173,9 +186,11 @@ button closes dialogs, then the app.
 ## Building
 
 On Windows, from `Source`: `.\build.ps1`. It needs Go (pure Go, no C compiler) and go-winres. For
-the Android app it also needs the Android SDK (build-tools 36.1.0 and platform 36) and a JDK 21. It
-builds every file above.
+the Android app it also needs the Android SDK (build-tools 36.1.0 and platform 36), a JDK 21 and the
+Remote Desktop library, made once with `Source/android/freerdp/build-native.sh arm64-v8a` (Android NDK
+r29). It builds every file above.
 
 ## Licence
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The software Uniwake includes (Go; on Android also FreeRDP and OpenSSL) and
+its licences: [licences.txt](Source/web/licences.txt), also in the app under (i).

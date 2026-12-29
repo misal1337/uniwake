@@ -40,5 +40,17 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- A Remote Desktop session (phones and tablets). Its own task, so opening Uniwake again
+             doesn't close it. -->
+        <activity
+            android:name=".RdpActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.github.misal1337.uniwake.rdp"
+            android:theme="@style/UniwakeRdp"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale" />
     </application>
 </manifest>

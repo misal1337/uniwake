@@ -5,6 +5,8 @@
 #   ..\release\unsigned\uniwake_<ver>_amd64.deb / _arm64.deb Debian, Ubuntu, Mint, Pop!_OS, Raspberry Pi OS ...
 #   ..\release\unsigned\uniwake-<ver>-linux-<arch>.tar.gz   the bare Linux binary, for other distros
 # Everything is pure Go (CGO off), so the Linux binaries are static and run on any distro.
+# -AndroidOnly builds just the APK and leaves release\unsigned alone.
+param([switch]$AndroidOnly)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 # Go and go-winres: on PATH, or in ~\wcu-tools (this project's own build PC).
@@ -15,7 +17,7 @@ $env:GOPROXY = 'off'
 $env:GOFLAGS = '-mod=mod'
 $env:CGO_ENABLED = '0'
 $version = (Get-Content version.txt -Raw).Trim()          # e.g. 1.0
-$full = "$version.0"
+$full = (@($version.Split('.')) + 0, 0, 0)[0..3] -join '.'     # 2.2 -> 2.2.0.0, 2.2.5 -> 2.2.5.0
 $root = Split-Path $PSScriptRoot -Parent
 $dist = Join-Path $root 'release\unsigned'
 $signedDir = Join-Path $root "release\signed\$version"
@@ -36,6 +38,10 @@ Invoke-Native 'vet' { go vet ./... }
 Invoke-Native 'icons' { go run ./cmd/mkicon $obj }
 Invoke-Native 'mkpkg' { go build -o "$obj\mkpkg.exe" ./cmd/mkpkg }
 
+if ($AndroidOnly) {
+    $exe = "$obj\keyscan.exe"    # only for the key check at the end
+    Build windows amd64 $exe
+} else {
 # Windows: icon, version info and an asInvoker, per-monitor-DPI manifest.
 $winres = if (Test-Path "$tools\go-winres.exe") { "$tools\go-winres.exe" } else { 'go-winres' }
 Invoke-Native 'resources' { & $winres simply --arch amd64 --out rsrc --icon "$obj\app.ico" --manifest gui --product-name 'Uniwake' --file-description 'Uniwake' --original-filename 'Uniwake.exe' --copyright 'Copyright (c) 2026 misal1337' --product-version $full --file-version $full }
@@ -58,6 +64,8 @@ foreach ($arch in 'amd64', 'arm64') {
     Invoke-Native "tar $arch" { tar -czf "$dist\uniwake-$version-linux-$arch.tar.gz" -C (Split-Path $bin) uniwake }
 }
 
+}
+
 # Android (phones, tablets, Android TV): one APK for arm64-v8a and armeabi-v7a, Android 12+.
 # The core is the same Go program, built as a static Linux binary with the androidapp tag and shipped
 # as lib/<abi>/libuniwake.so; MainActivity.java shows its page full screen in a WebView.
@@ -77,13 +85,18 @@ if ((Test-Path $bt) -and (Test-Path $androidJar) -and (Test-Path "$jdk\bin\javac
         Invoke-Native "android core $($a[1])" { go build -trimpath -tags androidapp -ldflags "-s -w -X main.appVersion=$version" -o "$ad\lib\$($a[1])\libuniwake.so" . }
         Remove-Item Env:GOOS, Env:GOARCH, Env:GOARM
     }
+    # Remote Desktop, for 64-bit phones and tablets: built once with android\freerdp\build-native.sh arm64-v8a.
+    $rdp = Join-Path $HOME 'uniwake-freerdp\out\arm64-v8a\libuniwake-rdp.so'
+    if (-not (Test-Path $rdp)) { throw "Build the Remote Desktop library first: android\freerdp\build-native.sh arm64-v8a" }
+    Copy-Item $rdp "$ad\lib\arm64-v8a\"
     Copy-Item -Recurse "$PSScriptRoot\android\res" "$ad\res"
     Copy-Item -Recurse -Force "$obj\android-res\*" "$ad\res"
     $parts = $version.Split('.')
-    $code = [int]$parts[0] * 100 + [int]$parts[1]    # 1.1 -> 101
+    # 2.2.5 -> 20205, 2.3 -> 20300. Up to 2.2 it was 202, so every newer build installs over older ones.
+    $code = [int]$parts[0] * 10000 + [int]$parts[1] * 100 + $(if ($parts.Count -gt 2) { [int]$parts[2] } else { 0 })
     Invoke-Native 'aapt2 compile' { & "$bt\aapt2.exe" compile --dir "$ad\res" -o "$ad\res.zip" }
-    Invoke-Native 'aapt2 link' { & "$bt\aapt2.exe" link -o "$ad\res.apk" -I $androidJar --manifest "$PSScriptRoot\android\AndroidManifest.xml" --min-sdk-version 31 --target-sdk-version 36 --version-code $code --version-name $version "$ad\res.zip" }
-    $java = @((Get-ChildItem "$PSScriptRoot\android\java" -Recurse -Filter *.java).FullName)
+    Invoke-Native 'aapt2 link' { & "$bt\aapt2.exe" link --java "$ad\gen" -o "$ad\res.apk" -I $androidJar --manifest "$PSScriptRoot\android\AndroidManifest.xml" --min-sdk-version 31 --target-sdk-version 36 --version-code $code --version-name $version "$ad\res.zip" }
+    $java = @((Get-ChildItem "$PSScriptRoot\android\java" -Recurse -Filter *.java).FullName) + "$ad\gen\com\github\misal1337\uniwake\R.java"
     Invoke-Native 'javac' { & "$jdk\bin\javac.exe" -source 11 -target 11 -nowarn -encoding UTF-8 -classpath $androidJar -d "$ad\classes" @java }
     $classes = @((Get-ChildItem "$ad\classes" -Recurse -Filter *.class).FullName)
     Invoke-Native 'd8' { & "$bt\d8.bat" --release --min-api 31 --lib $androidJar --output $ad @classes }
@@ -116,7 +129,7 @@ if ((Test-Path $bt) -and (Test-Path $androidJar) -and (Test-Path "$jdk\bin\javac
 $env:GOOS = $null; $env:GOARCH = $null
 & $exe key scan $PSScriptRoot (Split-Path $PSScriptRoot -Parent | Join-Path -ChildPath 'README.md') $exe $obj
 if ($LASTEXITCODE -ne 0) {
-    Remove-Item $exe, "$dist\*$version*", "$signedDir\*$version*.apk" -Force -ErrorAction SilentlyContinue
+    Remove-Item $exe, "$dist\*$version*", "$ad\*.apk", "$signedDir\*$version*.apk" -Force -ErrorAction SilentlyContinue
     throw 'The API key was found in the source or a build: outputs deleted. Remove it and build again.'
 }
 # Once this is a git repository, the same check runs on every commit.

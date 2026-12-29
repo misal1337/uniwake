@@ -2,6 +2,8 @@
 
 package main
 
+// The monitor button's list of ways to connect (openWays) is the same kind of popup, below the button.
+//
 // A row's … menu is a small popup window of its own, so it can open beside the … button, outside
 // the app window, instead of covering the PCs. It opens to the right of the button, or to its left
 // when the screen ends there (the app pushed against the right edge). It never takes the focus:
@@ -30,10 +32,11 @@ type menuItem struct {
 	label  string // "" is a separator
 	danger bool
 	act    func()
+	hint   string // smaller, on the right
 }
 
 type menuState struct {
-	id         string
+	id         string // the button it belongs to
 	hwnd       uintptr
 	items      []menuItem
 	hover, key int // the item under the mouse, the one chosen with the keyboard; -1: none
@@ -64,7 +67,7 @@ func (u *ui) menuItems(id string) []menuItem {
 		if order == nil {
 			return
 		}
-		items = append(items, menuItem{label, false, func() {
+		items = append(items, menuItem{label: label, act: func() {
 			moved := make([]uiDevice, len(order))
 			for k, from := range order {
 				moved[k] = list[from]
@@ -81,14 +84,14 @@ func (u *ui) menuItems(id string) []menuItem {
 		if d.RDP != "" {
 			label = "Edit Remote Desktop details…"
 		}
-		items = append(items, menuItem{label, false, func() { u.openRDP(d.ID) }})
+		items = append(items, menuItem{label: label, act: func() { u.openRDP(d.ID) }})
 	}
-	items = append(items, menuItem{"Copy MAC address", false, func() {
+	items = append(items, menuItem{label: "Copy MAC address", act: func() {
 		clipboardSet(d.MAC)
 		u.showToast("Copied "+d.MAC, false)
 	}})
 	items = append(items, menuItem{})
-	items = append(items, menuItem{"Remove from this list", true, func() {
+	items = append(items, menuItem{label: "Remove from this list", danger: true, act: func() {
 		list = append(list[:i], list[i+1:]...)
 		u.saveDevices(list, nil)
 		u.showToast(d.Name+" removed. Add it back with Add devices.", false)
@@ -113,20 +116,40 @@ func (u *ui) menuRows(items []menuItem) (tops, hs []float32, total float32) {
 // openMenu opens the menu for a device beside its … button (bx, by, bw, bh: the button in the
 // window's client pixels). A second click on the same button closes it.
 func (u *ui) openMenu(id string, bx, by, bw, bh float32) {
+	u.popup("more/"+id, u.menuItems(id), u.d(232), false, bx, by, bw, bh)
+}
+
+// openWays asks which way to connect to a PC that has several, below its monitor button.
+func (u *ui) openWays(d uiDevice, bx, by, bw, bh float32) {
+	var items []menuItem
+	w := u.d(200)
+	for k, way := range d.RDPWays {
+		items = append(items, menuItem{label: way.Label, hint: way.Address, act: func() { u.rdpConnect(d, k) }})
+		lw, _ := u.g.measure(way.Label, fBody, 10000, false)
+		hw, _ := u.g.measure(way.Address, fSmall, 10000, false)
+		w = max(w, lw+hw+u.d(16+24+16+8))
+	}
+	u.popup("rdp/"+d.ID, items, min(w, u.d(440)), true, bx, by, bw, bh)
+	if u.menu != nil && u.focusVisible { // opened with the keyboard
+		u.menu.key = 0
+	}
+}
+
+// popup opens a menu of the given width beside (or below) a button; a second click closes it.
+func (u *ui) popup(id string, items []menuItem, width float32, below bool, bx, by, bw, bh float32) {
 	if u.menu != nil && u.menu.id == id {
 		u.closeMenu()
 		return
 	}
 	u.closeMenu()
-	items := u.menuItems(id)
-	if items == nil {
+	if len(items) == 0 {
 		return
 	}
 	if u.mg.d2d == 0 && !u.mg.init() {
 		return
 	}
 	_, _, mh := u.menuRows(items)
-	m := &menuState{id: id, items: items, hover: -1, key: -1, w: int(u.d(232) + .5), h: int(mh + .5)}
+	m := &menuState{id: id, items: items, hover: -1, key: -1, w: int(width + .5), h: int(mh + .5)}
 
 	// Where: right of the button, top level with it; left of it when the screen ends first.
 	right := point32{int32(bx + bw), int32(by)}
@@ -145,7 +168,15 @@ func (u *ui) openMenu(id string, bx, by, bw, bh float32) {
 		x = left.x - gap - w
 	}
 	x = max(wa.left, min(x, wa.right-w))
-	y := max(wa.top, min(right.y, wa.bottom-h))
+	y := right.y
+	if below { // its left edge under the button's; above the button when the screen ends first
+		x = max(wa.left, min(left.x, wa.right-w))
+		y = left.y + int32(bh+u.d(4)+.5)
+		if y+h > wa.bottom {
+			y = left.y - int32(u.d(4)+.5) - h
+		}
+	}
+	y = max(wa.top, min(y, wa.bottom-h))
 
 	if menuClass == nil {
 		inst, _, _ := pGetModuleHandle.Call(0)
@@ -277,7 +308,18 @@ func (u *ui) paintMenu(hdc uintptr) {
 		if it.danger {
 			c = p.bad
 		}
-		g.text(it.label, fBody, u.d(16), y, W-u.d(24), h, c, textOpts{vcenter: true, ellipsis: true})
+		lw := W - u.d(24)
+		if it.hint != "" { // the address gives way (…) before the name does
+			nw, _ := g.measure(it.label, fBody, 10000, false)
+			aw, _ := g.measure(it.hint, fSmall, 10000, false)
+			nw = min(nw+u.d(2), W-u.d(32))
+			aw = min(aw+u.d(2), W-u.d(32+24)-nw)
+			if aw > 0 {
+				g.text(it.hint, fSmall, W-u.d(16)-aw, y, aw, h, p.text2, textOpts{vcenter: true, ellipsis: true})
+			}
+			lw = nw
+		}
+		g.text(it.label, fBody, u.d(16), y, lw, h, c, textOpts{vcenter: true, ellipsis: true})
 	}
 	g.end(hdc)
 }

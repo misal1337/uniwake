@@ -192,21 +192,27 @@ func (s *server) resetCache() {
 // DeviceView is a chosen device with what UniFi last said about it.
 type DeviceView struct {
 	Device
-	ID        string `json:"id"`
-	Known     bool   `json:"known"` // the console has answered for its site
-	Found     bool   `json:"found"` // and still lists it as a wired client
-	Online    bool   `json:"online"`
-	IP        string `json:"ip,omitempty"`
-	Uptime    int64  `json:"uptime,omitempty"`
-	LastSeen  int64  `json:"lastSeen,omitempty"`
-	Network   string `json:"network,omitempty"`
-	Uplink    string `json:"uplink,omitempty"`
-	Error     string `json:"error,omitempty"`
-	Waking    bool   `json:"waking"`
-	Connected *bool  `json:"consoleConnected,omitempty"`
-	NetVer    string `json:"networkVersion,omitempty"`
-	CanWake   bool   `json:"canWake"`       // its console's UniFi Network has the wake action
-	RDP       string `json:"rdp,omitempty"` // Windows: the Remote Desktop address, once set up
+	ID        string   `json:"id"`
+	Known     bool     `json:"known"` // the console has answered for its site
+	Found     bool     `json:"found"` // and still lists it as a wired client
+	Online    bool     `json:"online"`
+	IP        string   `json:"ip,omitempty"`
+	Uptime    int64    `json:"uptime,omitempty"`
+	LastSeen  int64    `json:"lastSeen,omitempty"`
+	Network   string   `json:"network,omitempty"`
+	Uplink    string   `json:"uplink,omitempty"`
+	Error     string   `json:"error,omitempty"`
+	Waking    bool     `json:"waking"`
+	Connected *bool    `json:"consoleConnected,omitempty"`
+	NetVer    string   `json:"networkVersion,omitempty"`
+	CanWake   bool     `json:"canWake"`           // its console's UniFi Network has the wake action
+	RDP       string   `json:"rdp,omitempty"`     // Windows, Android: the (first) Remote Desktop address, once set up
+	RDPWays   []wayRef `json:"rdpWays,omitempty"` // all the ways to connect, for the monitor button's menu
+}
+
+type wayRef struct {
+	Label   string `json:"label"`
+	Address string `json:"address"`
 }
 
 func (s *server) apiState(http.ResponseWriter, *http.Request) (any, error) {
@@ -219,6 +225,9 @@ func (s *server) apiState(http.ResponseWriter, *http.Request) (any, error) {
 		v := DeviceView{Device: d, ID: d.id()}
 		if e, ok := c.RDP[v.ID]; ok {
 			v.RDP = e.address()
+			for _, w := range e.ways() {
+				v.RDPWays = append(v.RDPWays, wayRef{w.label(), w.address()})
+			}
 		}
 		if con, ok := s.consoles[d.Console]; ok {
 			v.ConsoleName = con.Name

@@ -43,6 +43,35 @@ type rdpBackupPC struct {
 	User     string `json:"user,omitempty"`
 	Password string `json:"password,omitempty"`
 	Blank    bool   `json:"blank,omitempty"` // the account has no password
+
+	Way  string        `json:"way,omitempty"`  // the name of this way to connect, if the user gave it one
+	More []rdpBackupPC `json:"more,omitempty"` // the PC's other ways to connect (Uniwake 2.2 and older skip them)
+}
+
+// backupWay is one way to connect, with its password in the clear (the file is encrypted as a whole).
+func backupWay(e RDPEntry) (rdpBackupPC, error) {
+	pc := rdpBackupPC{Way: e.Name, Host: e.Host, Port: e.port(), User: e.User, Blank: e.Blank}
+	if e.PassBlob != "" {
+		p, err := unprotectRDP(e.PassBlob)
+		if err != nil {
+			return pc, err
+		}
+		pc.Password = p
+	}
+	return pc, nil
+}
+
+// entry is the reverse; pc.Host is already checked.
+func (pc rdpBackupPC) entry(host string) (RDPEntry, error) {
+	n := RDPEntry{Name: cleanWayName(pc.Way), Host: host, Port: pc.Port, User: pc.User, Blank: pc.Blank && pc.Password == ""}
+	if n.Port < 1 || n.Port > 65535 {
+		n.Port = 3389
+	}
+	var err error
+	if pc.Password != "" {
+		n.PassBlob, err = protectRDP(pc.Password)
+	}
+	return n, err
 }
 
 type rdpBackupBody struct {
@@ -84,13 +113,18 @@ func writeRDPBackup(path, password string) (int, error) {
 		if !ok {
 			continue
 		}
-		pc := rdpBackupPC{Name: rdpName(d), Host: e.Host, Port: e.port(), User: e.User, Blank: e.Blank}
-		if e.PassBlob != "" {
-			p, err := unprotectRDP(e.PassBlob)
+		var pc rdpBackupPC
+		for i, w := range e.ways() {
+			b, err := backupWay(w)
 			if err != nil {
-				return 0, errors.New(pc.Name + ": " + err.Error())
+				return 0, errors.New(rdpName(d) + ": " + err.Error())
 			}
-			pc.Password = p
+			if i == 0 {
+				pc = b
+				pc.Name = rdpName(d)
+			} else {
+				pc.More = append(pc.More, b)
+			}
 		}
 		body.PCs = append(body.PCs, pc)
 	}
@@ -171,17 +205,27 @@ func readRDPBackup(path, password string) (restored, dropped []string, err error
 			if !strings.EqualFold(rdpName(d), strings.TrimSpace(pc.Name)) || herr != nil {
 				continue
 			}
-			n := RDPEntry{Host: host, Port: pc.Port, User: pc.User, Blank: pc.Blank && pc.Password == ""}
-			if n.Port < 1 || n.Port > 65535 {
-				n.Port = 3389
+			n, err := pc.entry(host)
+			if err != nil {
+				return nil, nil, err
 			}
-			if pc.Password != "" {
-				if n.PassBlob, err = protectRDP(pc.Password); err != nil {
+			for _, m := range pc.More {
+				h, herr := cleanHost(m.Host)
+				if herr != nil || len(n.More) >= maxRDPWays-1 {
+					continue
+				}
+				w, err := m.entry(h)
+				if err != nil {
 					return nil, nil, err
 				}
+				n.More = append(n.More, w)
 			}
-			if old, ok := c.RDP[d.id()]; ok && old.Host != host {
-				rdpForgetLogin(old.Host)
+			if old, ok := c.RDP[d.id()]; ok {
+				for _, o := range old.ways() {
+					if !n.usesHost(o.Host) {
+						rdpForgetLogin(o.Host)
+					}
+				}
 			}
 			c.RDP[d.id()] = n
 			matched = true

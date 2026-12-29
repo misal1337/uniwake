@@ -36,7 +36,7 @@
   <button id="refresh" class="btn subtle icon" type="button" title="Refresh" aria-label="Refresh">
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.6 7.2a.6.6 0 0 0-.6.6 5 5 0 1 1-1.46-3.54H9.8a.6.6 0 0 0 0 1.2h3a.6.6 0 0 0 .6-.6v-3a.6.6 0 1 0-1.2 0v1.36A6.2 6.2 0 1 0 14.2 7.8a.6.6 0 0 0-.6-.6Z"/></svg>
   </button>
-  <button id="addBtn" class="btn accent" type="button">Add devices</button>
+  <button id="addBtn" class="btn accent" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add devices</button>
 </header>
 
 <div id="banner" class="banner" hidden></div>
@@ -127,17 +127,29 @@
     <div class="dbody pad">
       <div id="rdpEdit" hidden>
         <p class="help" id="rdpHelp">Opens Windows' own <b>Remote Desktop Connection</b>. The PC needs Remote Desktop switched on (Windows Pro or higher) and a way to reach it from here.</p>
+        <div id="rdpTabs" class="tabs" role="group" aria-label="Ways to connect"></div>
+        <label class="lbl" for="rdpName">Name</label>
+        <input id="rdpName" class="field" type="text" maxlength="24" spellcheck="false">
         <label class="lbl" for="rdpHost">Address: Tailscale IP, static IP or DDNS name</label>
         <div class="row">
-          <input id="rdpHost" class="field mono" type="text" spellcheck="false" placeholder="100.64.0.10 or pc.example.com">
+          <input id="rdpHost" class="field mono" type="text" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="100.64.0.10 or pc.example.com">
           <input id="rdpPort" class="field mono rdpport" type="text" inputmode="numeric" spellcheck="false" placeholder="3389" aria-label="Port" title="Port (Remote Desktop's own is 3389)">
         </div>
         <label class="lbl" for="rdpUser">User name</label>
-        <input id="rdpUser" class="field" type="text" spellcheck="false" placeholder="name, PC\name or you@outlook.com">
+        <input id="rdpUser" class="field" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="name, PC\name or you@outlook.com">
         <div id="rdpPassBox">
         <label class="lbl" for="rdpPass">Password</label>
         <input id="rdpPass" class="field" type="password" spellcheck="false" autocomplete="new-password">
-        <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input id="rdpBlank" type="checkbox"> This account has no password</label>
+        <label class="small opt"><input id="rdpBlank" type="checkbox"> This account has no password</label>
+        </div>
+        <div id="rdpDisp" hidden>
+        <label class="lbl" for="rdpRes">Resolution</label>
+        <select id="rdpRes" class="field"></select>
+        <input id="rdpResOwn" class="field mono" type="text" spellcheck="false" placeholder="1920x1200" aria-label="Width x height" style="margin-top:8px" hidden>
+        <label class="lbl" for="rdpScale">Scaling</label>
+        <select id="rdpScale" class="field"></select>
+        <p class="muted small">Automatic uses every pixel of this screen and draws things larger to match, like a Retina display.</p>
+        <label class="small opt"><input id="rdpAdmin" type="checkbox"> Admin session (as mstsc /admin; needs an administrator account)</label>
         </div>
         <p class="muted small datenote" id="rdpNote">The password is saved encrypted for your Windows account (DPAPI) and never shown again. When you connect, it is handed to Windows' Credential Manager for Remote Desktop.</p>
       </div>
@@ -232,6 +244,10 @@
         <li>“Online” is what UniFi reports. It can take a minute or two after the PC starts.</li>
         <li>The app can't tell why a PC didn't wake: if nothing happens, check the settings above on that PC.</li>
       </ul>
+      <h3>Licences</h3>
+      <p>Uniwake is open source (MIT). Remote Desktop on Android is <b>FreeRDP</b>, with <b>OpenSSL</b> (both Apache License 2.0).</p>
+      <button id="licBtn" class="btn" type="button">Show the licences</button>
+      <pre id="licText" class="lic" tabindex="0" hidden></pre>
     </div>
     <div class="dfoot"><div class="spacer"></div><button id="infoClose" class="btn accent" type="button">Close</button></div>
   </div>

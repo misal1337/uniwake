@@ -6,13 +6,14 @@ package main
 // APK's native library folder with the "android" argument and:
 //   - writes one line on stdin: a 32-byte key (hex) that the activity keeps encrypted with the
 //     Android Keystore. The API key is saved encrypted with it (AES-GCM), so the saved key is only
-//     readable with the phone's Keystore. stdin then stays open; when the activity's process goes
+//     readable with the phone's Keystore. stdin then stays open for "display" lines (rdp_androidapp.go); when the activity's process goes
 //     away, stdin closes and this program quits.
 //   - reads lines on stdout: "url\t<page address>" once the page is ready, and "open\t<link>" when
 //     the page wants a link opened in the browser, and "install\t<apk path>" when an update has
 //     been downloaded and checked (the activity installs it with Android's package installer), and
-//     "rdp\t<rdp:// link>" to open a PC in a Remote Desktop app.
-//   - sets UNIWAKE_CONFIG_DIR / UNIWAKE_CACHE_DIR (the app's private folders), UNIWAKE_DNS (the
+//     "rdp\t<JSON>" to open a Remote Desktop session.
+//   - sets UNIWAKE_CONFIG_DIR / UNIWAKE_CACHE_DIR (the app's private folders), UNIWAKE_RDP=1 on
+//     phones and tablets (not TVs), UNIWAKE_DNS (the
 //     phone's DNS servers: Android has no /etc/resolv.conf), TZ, and UNIWAKE_ACCENT_LIGHT/DARK
 //     (the Material You colours).
 // It is built as a static Linux program (GOOS=linux, CGO off), which runs on Android as it is.
@@ -27,7 +28,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -96,7 +96,13 @@ func runAndroid() {
 	go srv.Serve(ln)
 	go s.refreshLoop()
 	say("url", s.url())
-	_, _ = io.Copy(io.Discard, in) // until the activity's process goes away
+	for { // until the activity's process goes away
+		line, err := in.ReadString('\n')
+		if err != nil {
+			break
+		}
+		fromActivity(line)
+	}
 	_ = srv.Close()
 }
 
@@ -125,37 +131,50 @@ func sealer() (cipher.AEAD, error) {
 	return cipher.NewGCM(b)
 }
 
-func saveSecret(c *Config, key string) error {
+func seal(v, label string) (string, error) {
 	g, err := sealer()
 	if err != nil {
-		return err
+		return "", err
 	}
 	nonce := make([]byte, g.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
-		return err
+		return "", err
 	}
-	c.KeyBlob = base64.StdEncoding.EncodeToString(g.Seal(nonce, nonce, []byte(key), []byte("Uniwake API key")))
-	c.KeyStore = "android-keystore"
-	return nil
+	return base64.StdEncoding.EncodeToString(g.Seal(nonce, nonce, []byte(v), []byte(label))), nil
+}
+
+func unseal(blob, label string) (string, error) {
+	g, err := sealer()
+	if err != nil {
+		return "", err
+	}
+	b, err := base64.StdEncoding.DecodeString(blob)
+	if err != nil || len(b) < g.NonceSize() {
+		return "", errors.New("damaged")
+	}
+	p, err := g.Open(nil, b[:g.NonceSize()], b[g.NonceSize():], []byte(label))
+	return string(p), err
+}
+
+func saveSecret(c *Config, key string) (err error) {
+	if c.KeyBlob, err = seal(key, "Uniwake API key"); err == nil {
+		c.KeyStore = "android-keystore"
+	}
+	return err
 }
 
 func loadSecret(c *Config) (string, error) {
 	if c.KeyStore != "android-keystore" {
 		return "", errNoKey
 	}
-	g, err := sealer()
-	if err != nil {
+	if _, err := sealer(); err != nil {
 		return "", err
 	}
-	b, err := base64.StdEncoding.DecodeString(c.KeyBlob)
-	if err != nil || len(b) < g.NonceSize() {
-		return "", errors.New("the saved key is damaged: enter it again")
-	}
-	p, err := g.Open(nil, b[:g.NonceSize()], b[g.NonceSize():], []byte("Uniwake API key"))
+	k, err := unseal(c.KeyBlob, "Uniwake API key")
 	if err != nil {
 		return "", errors.New("the saved key can't be read on this phone: enter it again")
 	}
-	return string(p), nil
+	return k, nil
 }
 
 func clearSecret(c *Config) { c.KeyBlob = "" }

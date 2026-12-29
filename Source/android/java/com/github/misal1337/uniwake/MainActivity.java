@@ -171,25 +171,20 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Opens a PC in Microsoft's Windows App, else in any other app that takes rdp:// links. With
-    // neither installed, it opens Windows App's page on Google Play.
-    private void openRdp(String link) {
-        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            startActivity(new Intent(i).setPackage(WINDOWS_APP));
-            return;
-        } catch (Exception ignored) {
-        }
-        try {
-            startActivity(i);
-            return;
-        } catch (Exception ignored) {
-        }
-        web.evaluateJavascript("window.__rdpMissing && window.__rdpMissing()", null);
-        openLink("market://details?id=" + WINDOWS_APP);
+    // Remote Desktop is for phones and tablets, where the library is shipped (arm64); never on a TV.
+    private boolean hasRdp() {
+        return !isTv() && !getPackageManager().hasSystemFeature("android.software.leanback")
+                && new File(getApplicationInfo().nativeLibraryDir, "libuniwake-rdp.so").isFile();
     }
 
-    private static final String WINDOWS_APP = "com.microsoft.rdc.androidx";
+    private void openRdp(String json) {
+        if (!hasRdp()) return;
+        try {
+            RdpActivity.open(this, json);
+        } catch (Exception e) {
+            showError("Remote Desktop couldn't open: " + e);
+        }
+    }
 
     // ---- the core ----
 
@@ -201,6 +196,7 @@ public class MainActivity extends Activity {
             env.put("UNIWAKE_CONFIG_DIR", new File(getFilesDir(), "config").getAbsolutePath());
             env.put("UNIWAKE_CACHE_DIR", getCacheDir().getAbsolutePath());
             env.put("UNIWAKE_DNS", dnsServers());
+            env.put("UNIWAKE_RDP", hasRdp() ? "1" : "0");
             env.put("TZ", TimeZone.getDefault().getID());
             env.put("HOME", getFilesDir().getAbsolutePath());
             env.put("UNIWAKE_ACCENT_LIGHT", hex(getColor(android.R.color.system_accent1_600)));
@@ -209,6 +205,7 @@ public class MainActivity extends Activity {
             core = pb.start();
             coreIn = core.getOutputStream();
             coreIn.write((masterKeyHex() + "\n").getBytes(StandardCharsets.US_ASCII));
+            coreOut = coreIn;
             coreIn.flush(); // stdin stays open: the core quits when this process goes away
             Thread t = new Thread(this::readCore, "uniwake-core");
             t.setDaemon(true);
@@ -216,6 +213,23 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             showError("Uniwake couldn't start: " + e);
         }
+    }
+
+    // Sends the core a line, from any screen of the app.
+    private static volatile OutputStream coreOut;
+
+    static void tellCore(String line) {
+        OutputStream o = coreOut;
+        if (o == null) return;
+        new Thread(() -> {
+            try {
+                synchronized (o) {
+                    o.write((line + "\n").getBytes(StandardCharsets.UTF_8));
+                    o.flush();
+                }
+            } catch (Exception ignored) { // the core is gone
+            }
+        }).start();
     }
 
     private void readCore() {
@@ -235,7 +249,7 @@ public class MainActivity extends Activity {
                     ui.post(() -> openLink(v));
                 } else if (kind.equals("install")) {
                     ui.post(() -> installUpdate(v));
-                } else if (kind.equals("rdp") && v.startsWith("rdp://")) {
+                } else if (kind.equals("rdp")) {
                     ui.post(() -> openRdp(v));
                 }
             }

@@ -521,7 +521,12 @@ func (u *ui) deviceRow(d uiDevice, x, y, w, h, top, bottom float32) {
 		click := func() { u.openRDP(d.ID) }
 		if d.RDP != "" {
 			c, tip = p.accent, "Connect with Remote Desktop to "+d.RDP
-			click = func() { u.rdpConnect(d) }
+			click = func() { u.rdpConnect(d, 0) }
+		}
+		if len(d.RDPWays) > 1 { // several ways to connect: ask which
+			tip = "Connect with Remote Desktop…"
+			rx := bx
+			click = func() { u.openWays(d, rx, by, bh, bh) }
 		}
 		u.iconButton("rdp/"+d.ID, bx, by, bh, 0xE7F4, tip, c, !u.rdpBusy[d.ID], click)
 		u.clipHitLast(top, bottom)

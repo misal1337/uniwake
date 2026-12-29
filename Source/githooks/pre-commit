@@ -11,6 +11,7 @@ if [ ! -x "$exe" ]; then
 	echo "pre-commit: Uniwake isn't built, so the API key check was skipped." >&2
 	exit 0
 fi
+unset MSYS_NO_PATHCONV MSYS2_ARG_CONV_EXCL # with these set, Uniwake.exe would not find the folder and scan nothing
 tmp=$(mktemp -d)
 git diff --cached --name-only --diff-filter=ACMR -z | while IFS= read -r -d '' f; do
 	mkdir -p "$tmp/$(dirname "$f")"

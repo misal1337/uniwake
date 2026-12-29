@@ -76,7 +76,8 @@ const (
 // rdpConnect saves the login where Remote Desktop Connection looks for it (Credential Manager,
 // "TERMSRV/<host>", a credential only Windows' own sign-in code can read back), then starts it.
 // Nothing secret is put on a command line or in a file.
-func rdpConnect(e RDPEntry, pass string) error {
+func rdpConnect(_ Device, way int, ways []RDPEntry, pass string) error {
+	e := ways[way]
 	if err := prepareRDPLogin(e, pass); err != nil {
 		return err
 	}

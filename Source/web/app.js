@@ -32,6 +32,7 @@ function platform() {
   return "linux";
 }
 document.documentElement.dataset.os = platform();
+const [click, Click] = platform() === "android" ? ["tap", "Tap"] : ["click", "Click"];
 // Android TV: a remote, no touch. (#tv=1 in the address forces it, for previews.)
 const onTv = platform() === "android" && (/[#&]tv=1/.test(location.hash) || !!(window.UniwakeAndroid && UniwakeAndroid.isTv()));
 if (platform() === "android") { // the key is often typed by hand (with a TV remote too): show it
@@ -135,8 +136,8 @@ function render() {
   const k = state.key, chip = $("keyChip");
   chip.className = "chip";
   chip.title = k.set ? "Key …" + k.hint + (k.expires ? ", expires on " + fmtDate(k.expires) : "") + ". Click to add a new key or change the date." : "";
-  if (!k.set) { chip.textContent = "No API key: click to add one"; chip.classList.add("bad"); }
-  else if (state.unauthorized) { chip.textContent = "API key refused: click to replace it"; chip.classList.add("bad"); }
+  if (!k.set) { chip.textContent = "No API key: " + click + " to add one"; chip.classList.add("bad"); }
+  else if (state.unauthorized) { chip.textContent = "API key refused: " + click + " to replace it"; chip.classList.add("bad"); }
   else if (k.daysLeft == null) chip.textContent = "Key …" + k.hint + " · no expiry date set";
   else if (k.daysLeft < 0) { chip.textContent = "Key expired on " + fmtDate(k.expires); chip.classList.add("bad"); }
   else if (k.daysLeft === 0) { chip.textContent = "Key expires today"; chip.classList.add("bad"); }
@@ -223,22 +224,25 @@ function setHTML(el, html) {
 
 function deviceRow(d) {
   let dot = "dot", sub;
+  const ip = !d.ip ? "" : platform() === "android" ? "<br>" + esc(d.ip) : " · " + esc(d.ip); // narrow rows: on its own line
   const err = wakeErr[d.id];
   if (err) { dot += " err"; sub = `<span class="bad">${esc(err)}</span>`; }
   else if (d.waking || busyWake.has(d.id)) { dot += " wake"; sub = busyWake.has(d.id) ? "Sending wake request…" : "Wake request sent · waiting for it to come online…"; }
   else if (!d.known) sub = d.error ? `<span class="bad">${esc(d.error)}</span>` : "Checking…";
   else if (!d.found) { dot += " err"; sub = "No longer listed as a wired client on this console"; }
-  else if (d.online) { dot += " on"; sub = `<span class="good">Online</span>` + (d.uptime ? " for " + dur(d.uptime) : "") + (d.ip ? " · " + esc(d.ip) : ""); }
-  else sub = "Offline · last seen " + ago(d.lastSeen) + (d.ip ? " · " + esc(d.ip) : "");
+  else if (d.online) { dot += " on"; sub = `<span class="good">Online</span>` + (d.uptime ? " for " + dur(d.uptime) : "") + ip; }
+  else if (platform() === "android" && d.lastSeen) sub = "Offline for " + dur(Math.max(60, Date.now() / 1000 - d.lastSeen)) + ip;
+  else sub = "Offline · last seen " + ago(d.lastSeen) + ip;
   if (d.known && d.error && !err) sub += ` · <span class="bad">${esc(d.error)}</span>`;
   const tooOld = d.canWake === false;
   if (tooOld) sub = `<span class="bad">Wake-on-LAN needs UniFi Network 11.1.58 or newer on this console (it has ${esc(d.networkVersion)})</span>`;
   const canWake = state.key.set && !state.unauthorized && !busyWake.has(d.id) && !tooOld;
-  const label = d.online ? "Wake again" : "Wake";
+  // on Android always the same word, so the buttons of all rows line up; its colour tells them apart
+  const label = d.online && platform() !== "android" ? "Wake again" : "Wake";
   return `<div class="dev" data-id="${esc(d.id)}">
     ${iconHTML(d.img, dot)}
     <div class="dinfo"><div class="dname">${esc(d.name || d.mac)}</div><div class="dsub">${sub}</div></div>
-    ${state.rdp ? `<button class="btn subtle icon rdpbtn${d.rdp ? " set" : ""}" type="button" data-act="rdp" ${rdpBusy.has(d.id) ? "disabled" : ""} title="${d.rdp ? "Connect with Remote Desktop to " + esc(d.rdp) : "Set up Remote Desktop"}" aria-label="Remote Desktop">
+    ${state.rdp ? `<button class="btn subtle icon rdpbtn${d.rdp ? " set" : ""}" type="button" data-act="rdp" ${rdpBusy.has(d.id) ? "disabled" : ""} title="${rdpWays(d).length > 1 ? "Connect with Remote Desktop…" : d.rdp ? "Connect with Remote Desktop to " + esc(d.rdp) : "Set up Remote Desktop"}" aria-label="Remote Desktop">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2h11A1.5 1.5 0 0 1 15 3.5v7a1.5 1.5 0 0 1-1.5 1.5H10v1.3h1.4a.6.6 0 1 1 0 1.2H4.6a.6.6 0 1 1 0-1.2H6V12H2.5A1.5 1.5 0 0 1 1 10.5v-7A1.5 1.5 0 0 1 2.5 2Zm0 1.2a.3.3 0 0 0-.3.3v7c0 .17.13.3.3.3h11a.3.3 0 0 0 .3-.3v-7a.3.3 0 0 0-.3-.3h-11ZM7.2 12v1.3h1.6V12H7.2Zm1.38-7.42 2.25 2a.6.6 0 0 1 0 .9l-2.25 2a.6.6 0 1 1-.8-.9l1.07-.95H5.1a.6.6 0 0 1 0-1.2h3.55l-1.07-.95a.6.6 0 1 1 .8-.9Z"/></svg>
     </button>` : ""}
     <button class="btn ${d.online ? "" : "accent"} wakebtn" type="button" data-act="wake" ${canWake ? "" : "disabled"} title="${d.online ? "It's already online; send another wake request anyway" : "Send a Wake-on-LAN request through the site's gateway"}">${label}</button>
@@ -325,11 +329,7 @@ function openMenu(btn, id) {
     ${state.rdp ? `<button data-m="rdp">${d.rdp ? "Edit Remote Desktop details…" : "Set up Remote Desktop…"}</button>` : ""}
     <button data-m="copy">Copy MAC address</button>
     <hr><button data-m="remove" class="danger">Remove from this list</button>`;
-  m.hidden = false;
-  const r = btn.getBoundingClientRect();
-  const w = m.offsetWidth, h = m.offsetHeight;
-  m.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + "px";
-  m.style.top = (r.bottom + 4 + h > innerHeight ? r.top - h - 4 : r.bottom + 4) + "px";
+  placeMenu(m, btn, id);
   m.onclick = async (ev) => {
     const a = ev.target.closest("button")?.dataset.m;
     if (!a) return;
@@ -349,6 +349,27 @@ function openMenu(btn, id) {
   };
 }
 function closeMenu() { $("menu").hidden = true; }
+function placeMenu(m, btn, id) { // under its button, or above it when there is no room
+  m.dataset.of = btn.dataset.act + "/" + id;
+  m.hidden = false;
+  const r = btn.getBoundingClientRect();
+  const w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + "px";
+  m.style.top = Math.max(8, r.bottom + 4 + h > innerHeight ? r.top - h - 4 : r.bottom + 4) + "px";
+}
+const menuOf = (act, id) => !$("menu").hidden && $("menu").dataset.of === act + "/" + id;
+// The monitor button of a PC with several ways to connect: which one?
+function openWays(btn, d) {
+  const m = $("menu");
+  m.innerHTML = rdpWays(d).map((w, i) => `<button class="way" data-way="${i}"><span>${esc(w.label)}</span><small>${esc(w.address)}</small></button>`).join("");
+  placeMenu(m, btn, d.id);
+  m.onclick = (ev) => {
+    const b = ev.target.closest("button[data-way]");
+    if (!b) return;
+    closeMenu();
+    rdpConnect(d, +b.dataset.way);
+  };
+}
 
 // ---------- Add devices ----------
 let picked = new Map(); // id → device
@@ -569,33 +590,97 @@ function toast(msg, bad) {
 
 document.addEventListener("click", (ev) => {
   const btn = ev.target.closest("[data-act]");
-  if (!ev.target.closest("#menu") && !(btn && btn.dataset.act === "more")) closeMenu();
+  if (!ev.target.closest("#menu") && !(btn && /^(more|rdp)$/.test(btn.dataset.act))) closeMenu();
   if (!btn) return;
   const id = btn.closest(".dev")?.dataset.id;
   switch (btn.dataset.act) {
     case "wake": wake(id); break;
-    case "more": $("menu").hidden ? openMenu(btn, id) : closeMenu(); break;
+    case "more": menuOf("more", id) ? closeMenu() : openMenu(btn, id); break;
     case "add": openAdd(); break;
     case "key": openKey(); break;
-    case "rdp": { const d = state.devices.find((x) => x.id === id); d && d.rdp ? rdpConnect(d) : openRDP(id); break; }
+    case "rdp": {
+      const d = state.devices.find((x) => x.id === id);
+      if (menuOf("rdp", id)) { closeMenu(); break; }
+      closeMenu();
+      if (d && rdpWays(d).length > 1) openWays(btn, d);
+      else d && d.rdp ? rdpConnect(d, 0) : openRDP(id);
+      break;
+    }
   }
 });
 
 // ---------- Remote Desktop (Windows and Android apps) ----------
-// The monitor button connects straight away once a PC has its details; the details are set up and
-// changed from the … menu (or the monitor button, the first time).
-let rdpId = null, rdpData = null;
-if (platform() === "android") { // opens in Windows App, which asks for the password itself
-  $("rdpHelp").innerHTML = "Opens the PC in Microsoft's <b>Windows App</b> (free on Google Play). The PC needs Remote Desktop switched on (Windows Pro or higher) and a way to reach it from here.";
-  $("rdpPassBox").hidden = true;
-  $("rdpNote").textContent = "Windows App asks for the password when it connects. Uniwake doesn't ask for it or keep it.";
+// The monitor button connects straight away once a PC has its details, or asks which way when it has
+// several (openWays); the details are set up and changed from the … menu (or the monitor button, the
+// first time). The dialog edits all of the PC's ways at once; rdpList has them as typed, rdpData is
+// the one shown.
+const RDP_MAX = 5;
+const rdpWays = (d) => d.rdpWays || [];
+let rdpId = null, rdpSet = false, rdpList = [], rdpData = null;
+// The name of a way until the user gives it one (as autoLabel in rdp.go).
+function autoLabel(host) {
+  const h = host.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!h) return "New";
+  const v4 = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(h);
+  if (v4) {
+    const a = +v4[1], b = +v4[2];
+    if (a === 100 && b >= 64 && b < 128) return "Tailscale";
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 169 && b === 254) ? "LAN" : "Public IP";
+  }
+  if (h.includes(":")) return h.startsWith("fd7a:115c:a1e0:") ? "Tailscale" : /^(f[cd]|fe[89ab])/.test(h) ? "LAN" : "Public IP";
+  if (h.endsWith(".ts.net")) return "Tailscale";
+  return !h.includes(".") || /\.(local|lan|internal|home\.arpa)$/.test(h) ? "LAN" : "DDNS";
 }
-// Android: the activity found no app for Remote Desktop links.
-window.__rdpMissing = () => toast("Install Windows App from Google Play, then tap the monitor button again.", true);
+const wayLabel = (w) => w.name.trim().replace(/\s+/g, " ") || autoLabel(w.host);
+function rdpTabs() {
+  $("rdpTabs").innerHTML = rdpList.map((w, i) => `<button type="button" data-tab="${i}" aria-pressed="${w === rdpData}">${esc(wayLabel(w))}</button>`).join("")
+    + (rdpList.length < RDP_MAX ? `<button type="button" data-tab="add">${rdpList.length > 1 ? "+ Add" : "+ Add another way to connect"}</button>` : "");
+  const auto = autoLabel($("rdpHost").value);
+  $("rdpName").placeholder = auto === "New" ? "DDNS, LAN, Tailscale…" : auto;
+  $("rdpForget").textContent = rdpList.length > 1 ? "Remove " + wayLabel(rdpData) : "Forget";
+  $("rdpForget").dataset.armed = "";
+  $("rdpForget").hidden = !(rdpSet || rdpList.length > 1);
+}
+function rdpKeep() { // what is typed goes to the way shown
+  Object.assign(rdpData, { name: $("rdpName").value, host: $("rdpHost").value, port: $("rdpPort").value, user: $("rdpUser").value, password: $("rdpBlank").checked ? "" : $("rdpPass").value, blank: $("rdpBlank").checked });
+  if (platform() === "android") Object.assign(rdpData, { res: $("rdpRes").value === "own" ? $("rdpResOwn").value : $("rdpRes").value, scale: +$("rdpScale").value, admin: $("rdpAdmin").checked });
+}
+for (const id of ["rdpName", "rdpHost"]) $(id).addEventListener("input", () => { rdpKeep(); rdpTabs(); });
+$("rdpTabs").onclick = (ev) => {
+  const t = ev.target.closest("button[data-tab]")?.dataset.tab;
+  if (!t) return;
+  rdpKeep();
+  rdpErr("");
+  if (t === "add") { // the same PC, so the same login, at another address
+    const hint = rdpData.hint && "Same as " + wayLabel(rdpData) + ": leave empty to use it";
+    rdpList.push({ ...rdpData, name: "", host: "", port: "", hint });
+    rdpData = rdpList[rdpList.length - 1];
+  } else rdpData = rdpList[+t];
+  rdpShowEdit(t === "add");
+};
+if (platform() === "android") { // Uniwake shows the session itself (RdpActivity.java)
+  $("rdpHelp").innerHTML = "Opens the PC's desktop here in Uniwake. The PC needs Remote Desktop switched on (Windows Pro or higher) and a way to reach it from this device.";
+  $("rdpNote").textContent = "The password is saved encrypted with this device's Keystore and never shown again. Leave it empty to be asked each time.";
+  $("rdpDisp").hidden = false;
+  $("rdpRes").innerHTML = [["", "Match this screen"], ["75", "75% of this screen"], ["50", "50% of this screen"], ["1280x720", "1280 × 720"], ["1600x900", "1600 × 900"], ["1920x1080", "1920 × 1080"], ["2560x1440", "2560 × 1440"], ["3840x2160", "3840 × 2160"], ["own", "Other…"]].map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+  $("rdpScale").innerHTML = [0, 100, 125, 150, 175, 200, 225, 250, 300, 350, 400].map((v) => `<option value="${v}">${v ? v + "%" : "Automatic (Retina style)"}</option>`).join("");
+  $("rdpRes").onchange = () => { $("rdpResOwn").hidden = $("rdpRes").value !== "own"; };
+}
+function rdpShowDisplay() {
+  const res = (rdpData && rdpData.res) || "", scale = String((rdpData && rdpData.scale) || 0);
+  const has = (id, v) => [...$(id).options].some((o) => o.value === v);
+  $("rdpRes").value = has("rdpRes", res) ? res : "own";
+  $("rdpResOwn").value = has("rdpRes", res) ? "" : res;
+  $("rdpResOwn").hidden = $("rdpRes").value !== "own";
+  if (!has("rdpScale", scale)) $("rdpScale").add(new Option(scale + "%", scale));
+  $("rdpScale").value = scale;
+  $("rdpAdmin").checked = !!(rdpData && rdpData.admin);
+}
 const rdpBusy = new Set();
 function rdpErr(m) { $("rdpErr").textContent = m || ""; $("rdpErr").hidden = !m; }
 async function openRDP(id) {
   rdpId = id;
+  rdpList = [];
   rdpData = null;
   const d = state.devices.find((x) => x.id === id);
   $("rdpSub").textContent = d ? d.name : "";
@@ -605,29 +690,37 @@ async function openRDP(id) {
   $("rdpDlg").hidden = false;
   try {
     const r = await api("rdp", { action: "get", id });
-    rdpData = r.set ? r.rdp : null;
-    rdpShowEdit();
+    if (id !== rdpId) return;
+    rdpSet = r.set;
+    rdpList = r.ways.map((w, i) => ({ from: i, name: w.name, host: w.host, port: w.port === 3389 ? "" : String(w.port), user: w.user, password: "", blank: w.blank, res: w.res, scale: w.scale, admin: w.admin,
+      hint: w.hasPassword ? "Saved: leave empty to keep it" : "" }));
+    if (!rdpList.length) rdpList = [{ from: -1, name: "", host: "", port: "", user: "", password: "", blank: false, res: "", scale: 0, admin: false, hint: "" }];
+    rdpData = rdpList[0];
+    rdpShowEdit(!rdpSet);
   } catch (e) { rdpErr(e.message); }
 }
-function rdpShowEdit() {
+function rdpShowEdit(fresh) {
   $("rdpEdit").hidden = false;
-  $("rdpHost").value = rdpData ? rdpData.host : "";
-  $("rdpPort").value = rdpData && rdpData.port !== 3389 ? rdpData.port : "";
-  $("rdpUser").value = rdpData ? rdpData.user : "";
-  $("rdpPass").value = "";
-  $("rdpBlank").checked = !!(rdpData && rdpData.blank);
-  $("rdpPass").disabled = $("rdpBlank").checked;
-  $("rdpPass").placeholder = rdpData && rdpData.hasPassword ? "Saved: leave empty to keep it" : "";
-  $("rdpForget").hidden = !rdpData;
+  $("rdpName").value = rdpData.name;
+  $("rdpHost").value = rdpData.host;
+  $("rdpPort").value = rdpData.port;
+  $("rdpUser").value = rdpData.user;
+  $("rdpPass").value = rdpData.password;
+  $("rdpBlank").checked = rdpData.blank;
+  $("rdpPass").disabled = rdpData.blank;
+  $("rdpPass").placeholder = rdpData.hint || "";
+  if (platform() === "android") rdpShowDisplay();
+  rdpTabs();
   $("rdpSave").hidden = false;
-  $("rdpHost").focus();
+  if (platform() !== "android" || onTv || fresh) $("rdpHost").focus(); // on a phone it would open the keyboard over the details
 }
-async function rdpConnect(d) {
+async function rdpConnect(d, way) {
+  const to = (rdpWays(d)[way] || { address: d.rdp }).address;
   rdpBusy.add(d.id);
   render();
   try {
-    const r = await api("rdp", { action: "connect", id: d.id });
-    toast("Opening Remote Desktop to " + d.rdp + "…" + (r && r.note ? " " + r.note : d.known && !d.online ? " UniFi sees this PC as offline: wake it first if it doesn't connect." : ""));
+    const r = await api("rdp", { action: "connect", id: d.id, way });
+    toast("Opening Remote Desktop to " + to + "…" + (r && r.note ? " " + r.note : d.known && !d.online ? " UniFi sees this PC as offline: wake it first if it doesn't connect." : ""));
   } catch (e) { toast(e.message, true); }
   rdpBusy.delete(d.id);
   render();
@@ -638,10 +731,13 @@ $("rdpForm").onsubmit = async (ev) => {
   rdpErr("");
   $("rdpSave").disabled = true;
   try {
-    const r = await api("rdp", { action: "save", id: rdpId, host: $("rdpHost").value, port: $("rdpPort").value, user: $("rdpUser").value, password: $("rdpBlank").checked ? "" : $("rdpPass").value, blank: $("rdpBlank").checked });
+    rdpKeep();
+    const r = await api("rdp", { action: "save", id: rdpId, ways: rdpList.map(({ hint, ...w }) => w) });
     $("rdpPass").value = "";
+    rdpList = [];
     $("rdpDlg").hidden = true;
-    toast("Saved. " + (platform() === "android" ? "Tap" : "Click") + " the monitor button to connect to " + r.rdp.address + ".");
+    const press = platform() === "android" ? "Tap" : "Click";
+    toast("Saved. " + press + " the monitor button to " + (r.ways.length > 1 ? `choose between the ${r.ways.length} ways to connect.` : "connect to " + r.ways[0].address + "."));
     load();
   } catch (e) { rdpErr(e.message); }
   $("rdpSave").disabled = false;
@@ -708,10 +804,18 @@ $("bakForm").onsubmit = async (ev) => {
 };
 $("rdpForget").onclick = async () => {
   const b = $("rdpForget");
+  if (rdpList.length > 1) { // one of several: out of the dialog, final with Save
+    const i = rdpList.indexOf(rdpData);
+    rdpList.splice(i, 1);
+    rdpData = rdpList[Math.min(i, rdpList.length - 1)];
+    rdpErr("");
+    rdpShowEdit(false);
+    return;
+  }
   if (b.dataset.armed !== "1") { // a second click confirms
     b.dataset.armed = "1";
-    b.textContent = "Click again to forget";
-    setTimeout(() => { b.dataset.armed = ""; b.textContent = "Forget"; }, 4000);
+    b.textContent = Click + " again to forget";
+    setTimeout(() => { if (b.dataset.armed === "1") { b.dataset.armed = ""; b.textContent = "Forget"; } }, 4000);
     return;
   }
   b.dataset.armed = "";
@@ -737,6 +841,16 @@ for (const seg of ["themeSeg", "backdropSeg"]) {
   });
 }
 $("infoBtn").onclick = () => ($("infoDlg").hidden = false);
+$("licBtn").onclick = async () => {
+  try {
+    const r = await fetch("licences.txt");
+    if (!r.ok) throw new Error("couldn't read the licences");
+    $("licText").textContent = await r.text();
+    $("licText").hidden = false;
+    $("licBtn").hidden = true;
+    $("licText").focus();
+  } catch (e) { toast(e.message, true); }
+};
 $("infoClose").onclick = () => ($("infoDlg").hidden = true);
 $("keyChip").onclick = openKey;
 $("keyBtn").onclick = openKey;
@@ -766,7 +880,7 @@ $("keyForget").onclick = async () => {
   const b = $("keyForget");
   if (b.dataset.armed !== "1") { // a second click confirms, instead of a browser pop-up
     b.dataset.armed = "1";
-    b.textContent = "Click again to forget";
+    b.textContent = Click + " again to forget";
     setTimeout(() => { b.dataset.armed = ""; b.textContent = "Forget key"; }, 4000);
     return;
   }
